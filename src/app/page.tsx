@@ -36,7 +36,6 @@ const projects: Project[] = [
       "Yang Lin",
       "Xixin Zhang",
       "Zhihan Zhang",
-      "Xiaobai Liu",
       "Meng Jiang",
     ],
     coreContributors: ["Mengzhao Jia", "Yang Lin", "Xixin Zhang"],
