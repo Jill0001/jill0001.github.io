@@ -1,5 +1,5 @@
 import Image from "next/image";
-type Publication = {
+type Project = {
   venue: string;
   title: string;
   authors: string[];
@@ -13,7 +13,21 @@ type Publication = {
   links: { label: string; href: string }[];
 };
 
-const publications: Publication[] = [
+const projects: Project[] = [
+  {
+    venue: "Project 2026",
+    title: "Accelerating Robot-Use Agents",
+    authors: [],
+    image: "/blog/accelerating-robot-use-agents/media/tower-planning.webp",
+    imageAlt: "A robot arm plans a path around a block tower to place a banana in a box",
+    imageHref: "/blog/accelerating-robot-use-agents/",
+    summary:
+      "Building on Agent as Policy, we introduce AGP-Accelerate to shorten task completion time. Tools extend the agent’s capabilities, including scene modeling and motion planning for whole arm obstacle avoidance.",
+    links: [
+      { label: "Project", href: "/blog/accelerating-robot-use-agents/" },
+      { label: "Video", href: "/blog/accelerating-robot-use-agents/media/agp-accelerate-showreel.mp4?v=9eda6f7c" },
+    ],
+  },
   {
     venue: "Preprint 2026",
     title: "Agent as Policy for Robotic Manipulation",
@@ -272,8 +286,7 @@ export default function Home() {
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4 sm:px-8">
           <nav aria-label="Primary navigation" className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-600">
             <a className="hover:text-[#344dba]" href="#about">About</a>
-            <a className="hover:text-[#344dba]" href="#blog">Blog</a>
-            <a className="hover:text-[#344dba]" href="#work">Publications</a>
+            <a className="hover:text-[#344dba]" href="#projects">Projects</a>
             <a className="hover:text-[#344dba]" href="#experience">Experience</a>
             <a className="hover:text-[#344dba]" href="#education">Education</a>
           </nav>
@@ -337,81 +350,41 @@ export default function Home() {
           </div>
         </section>
 
-        <section id="blog" className="pt-8 sm:pt-10" aria-labelledby="blog-heading">
-          <h2 id="blog-heading" className="font-serif text-2xl font-medium tracking-tight text-slate-950">
-            Blog
-          </h2>
-          <article className="mt-5 grid gap-4 border-y border-slate-200 py-6 sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-start sm:gap-6">
-            <a
-              href="/blog/accelerating-robot-use-agents/"
-              className="group relative aspect-video w-full max-w-[17rem] overflow-hidden rounded-xl border border-slate-200 bg-white"
-              aria-label="Read Accelerating Robot-Use Agents"
-            >
-              <Image
-                src="/blog/accelerating-robot-use-agents/media/tower-planning.webp"
-                alt="A robot arm plans a path around a block tower to place a banana in a box"
-                fill
-                sizes="(min-width: 640px) 176px, 272px"
-                className="object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-              />
-            </a>
-            <div>
-              <h3 className="text-lg font-semibold leading-6 tracking-tight text-slate-900">
-                <a href="/blog/accelerating-robot-use-agents/" className="hover:text-[#344dba] hover:underline">
-                  Accelerating Robot-Use Agents
-                </a>
-              </h3>
-              <p className="mt-2 max-w-3xl text-[0.9375rem] leading-6 text-slate-600">
-                Building on Agent as Policy, we introduce AGP-Accelerate to shorten task completion time.
-                Tools extend the agent’s capabilities, including scene modeling and motion planning for whole arm obstacle avoidance.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <a href="/blog/accelerating-robot-use-agents/" className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#344dba]/35 hover:bg-[#f2f5ff] hover:text-[#344dba]">
-                  Read blog
-                </a>
-                <a href="/blog/accelerating-robot-use-agents/media/agp-accelerate-showreel.mp4?v=9eda6f7c" className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#344dba]/35 hover:bg-[#f2f5ff] hover:text-[#344dba]">
-                  Video
-                </a>
-              </div>
-            </div>
-          </article>
-        </section>
-
-        <section id="work" className="pt-8 sm:pt-10">
-          <h2 className="font-serif text-2xl font-medium tracking-tight text-slate-950">
-            Publications
+        <section id="projects" className="pt-8 sm:pt-10" aria-labelledby="projects-heading">
+          <h2 id="projects-heading" className="font-serif text-2xl font-medium tracking-tight text-slate-950">
+            Projects
           </h2>
           <div className="mt-5 divide-y divide-slate-200 border-y border-slate-200">
-            {publications.map((publication, index) => (
+            {projects.map((project, index) => (
               <article
-                key={publication.title}
+                key={project.title}
                 className="grid gap-4 py-6 sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-start sm:gap-6"
               >
-                {publication.videoSrc ? (
+                {project.videoSrc ? (
                   <video
                     controls
                     playsInline
                     preload="none"
-                    poster={publication.image}
+                    poster={project.image}
                     width={960}
                     height={720}
-                    aria-label={`${publication.title} promotional video`}
+                    aria-label={`${project.title} promotional video`}
                     className="aspect-[4/3] w-full max-w-[17rem] rounded-xl border border-slate-200 bg-black"
                   >
-                    <source src={publication.videoSrc} type="video/mp4" />
-                    <a href={publication.videoSrc}>Watch the Agent as Policy video</a>
+                    <source src={project.videoSrc} type="video/mp4" />
+                    <a href={project.videoSrc}>Watch the Agent as Policy video</a>
                   </video>
                 ) : (
                   <a
-                    href={publication.imageHref}
+                    href={project.imageHref}
                     target="_blank"
                     rel="noreferrer"
                     className="group relative aspect-[4/3] w-full max-w-[17rem] overflow-hidden rounded-xl border border-slate-200 bg-white"
-                    aria-label={`Open ${publication.title}`}
+                    aria-label={`Open ${project.title}`}
                   >
                     <Image
-                      src={publication.image}
-                      alt={publication.imageAlt}
+                      src={project.image}
+                      alt={project.imageAlt}
                       fill
                       sizes="(min-width: 640px) 176px, 272px"
                       className="object-contain p-2 transition-transform duration-300 group-hover:scale-[1.02]"
@@ -421,37 +394,37 @@ export default function Home() {
                 <div>
                   <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold uppercase tracking-[0.16em] text-[#344dba]">
                     <span className="font-mono tracking-normal text-slate-400">{String(index + 1).padStart(2, "0")}</span>
-                    <span>{publication.venue}</span>
+                    <span>{project.venue}</span>
                   </p>
                   <h3 className="mt-2 text-lg font-semibold leading-6 tracking-tight text-slate-900">
-                    {publication.title}
+                    {project.title}
                   </h3>
-                  {publication.authors.length > 0 ? (
+                  {project.authors.length > 0 ? (
                   <p className="mt-1.5 max-w-3xl text-sm italic leading-5 text-slate-600">
-                    {publication.authors.map((author, authorIndex) => (
+                    {project.authors.map((author, authorIndex) => (
                       <span key={author}>
                         {author === "Mengzhao Jia" ? (
                           <strong className="font-bold text-slate-700">{author}</strong>
                         ) : (
                           author
                         )}
-                        {(publication.equalContributionAuthors?.includes(author) || publication.coreContributors?.includes(author)) ? (
+                        {(project.equalContributionAuthors?.includes(author) || project.coreContributors?.includes(author)) ? (
                           <sup className="text-[0.65rem] font-semibold">*</sup>
                         ) : null}
-                        {authorIndex < publication.authors.length - 1 ? ", " : ""}
+                        {authorIndex < project.authors.length - 1 ? ", " : ""}
                       </span>
                     ))}
                   </p>
                   ) : null}
-                  {publication.equalContributionAuthors ? (
+                  {project.equalContributionAuthors ? (
                     <p className="mt-1 text-xs italic text-slate-500">* Equal Contribution</p>
                   ) : null}
-                  {publication.coreContributors ? (
+                  {project.coreContributors ? (
                     <p className="mt-1 text-xs italic text-slate-500">* Core contributors</p>
                   ) : null}
-                  <p className="mt-2 max-w-3xl text-[0.9375rem] leading-6 text-slate-600">{publication.summary}</p>
+                  <p className="mt-2 max-w-3xl text-[0.9375rem] leading-6 text-slate-600">{project.summary}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {publication.links.map((link) => (
+                    {project.links.map((link) => (
                       <a
                         key={link.label}
                         href={link.href}

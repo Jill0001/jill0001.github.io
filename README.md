@@ -24,7 +24,7 @@ This runs linting, type checking, and `next build`. The static deployable files 
 
 ## Update the site
 
-- Page copy, publications, projects, experience, and education: `src/app/page.tsx`
+- Page copy, projects, experience, and education: `src/app/page.tsx`
 - SEO metadata: `src/app/layout.tsx`
 - Global styles: `src/app/globals.css`
 - CV download: `public/Mengzhao_Jia_CV.pdf`
