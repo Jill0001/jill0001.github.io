@@ -365,7 +365,7 @@ export default function Home() {
             {projects.map((project, index) => (
               <article
                 key={project.title}
-                className="grid gap-4 py-6 sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-start sm:gap-6"
+                className="grid gap-4 py-6 sm:grid-cols-[14rem_minmax(0,1fr)] sm:items-start sm:gap-6 md:grid-cols-[16rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]"
               >
                 {project.videoSrc ? (
                   <video
@@ -376,7 +376,7 @@ export default function Home() {
                     width={960}
                     height={720}
                     aria-label={`${project.title} promotional video`}
-                    className="aspect-[4/3] w-full max-w-[17rem] rounded-xl border border-slate-200 bg-black"
+                    className="aspect-[4/3] w-full max-w-sm rounded-xl border border-slate-200 bg-black"
                   >
                     <source src={project.videoSrc} type="video/mp4" />
                     <a href={project.videoSrc}>Watch the Agent as Policy video</a>
@@ -386,14 +386,14 @@ export default function Home() {
                     href={project.imageHref}
                     target="_blank"
                     rel="noreferrer"
-                    className="group relative aspect-[4/3] w-full max-w-[17rem] overflow-hidden rounded-xl border border-slate-200 bg-white"
+                    className="group relative aspect-[4/3] w-full max-w-sm overflow-hidden rounded-xl border border-slate-200 bg-white"
                     aria-label={`Open ${project.title}`}
                   >
                     <Image
                       src={project.image}
                       alt={project.imageAlt}
                       fill
-                      sizes="(min-width: 640px) 176px, 272px"
+                      sizes="(min-width: 1024px) 288px, (min-width: 768px) 256px, (min-width: 640px) 224px, (min-width: 424px) 384px, calc(100vw - 40px)"
                       className="object-contain p-2 transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                   </a>
