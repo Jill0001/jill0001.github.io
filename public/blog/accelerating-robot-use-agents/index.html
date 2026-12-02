@@ -1,0 +1,1022 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How we accelerated Agent-as-Policy by batching robot commands and planning whole-arm motion.">
+  <title>Accelerating Robot-Use Agents</title>
+  <link rel="canonical" href="https://jill0001.github.io/blog/accelerating-robot-use-agents/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Accelerating Robot-Use Agents">
+  <meta property="og:description" content="Building on Agent as Policy, we introduce AGP-Accelerate and extend robot agents with tools for faster manipulation and whole arm obstacle avoidance.">
+  <meta property="og:url" content="https://jill0001.github.io/blog/accelerating-robot-use-agents/">
+  <meta property="og:image" content="https://jill0001.github.io/blog/accelerating-robot-use-agents/media/tower-planning.webp">
+  <meta property="og:image:alt" content="A robot arm plans a path around a block tower to place a banana in a box">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="media/agp-favicon.svg">
+  <link rel="stylesheet" href="article.css">
+  <link rel="stylesheet" href="trace.css">
+  <link rel="stylesheet" href="planning.css">
+  <link rel="stylesheet" href="diagnostics.css">
+  <link rel="stylesheet" href="failures.css">
+  <link rel="stylesheet" href="methods.css">
+  <link rel="stylesheet" href="task-film.css">
+  <link rel="stylesheet" href="sequence-comparison.css">
+  <link rel="stylesheet" href="tower-status.css">
+  <script src="trace.js" defer></script>
+  <script src="vendor/tocbot/tocbot.min.js" defer></script>
+  <script src="article.js" defer></script>
+  <script src="planning.js" defer></script>
+  <script src="sequence-comparison.js" defer></script>
+  <script src="tower-status.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="project" href="#"><img src="media/agp-favicon.svg" width="24" height="24" alt="">Accelerating Robot-Use Agents</a>
+    </div>
+  </header>
+
+  <main id="article" class="article">
+    <aside class="chapter-menu">
+      <details class="contents" open>
+        <summary id="toc-title" data-note><span>Contents</span></summary>
+        <nav aria-label="In this article"></nav>
+      </details>
+    </aside>
+
+    <header class="intro reading">
+      <h1 id="headline" data-toc-id="toc-intro" data-note>Accelerating Robot-Use Agents</h1>
+      <div class="article-byline" id="byline" data-note data-label="Authors and affiliations">
+        <dl aria-label="Authors and affiliations">
+          <div><dt><a href="https://jill0001.github.io/">Mengzhao Jia</a><sup aria-label="equal contribution">*</sup></dt><dd>University of Notre Dame</dd></div>
+          <div><dt><a href="https://www.linkedin.com/in/yang-lin-0b0ba7423/">Yang Lin</a><sup aria-label="equal contribution">*</sup></dt><dd>University of California San Diego</dd></div>
+          <div><dt><a href="https://scholar.google.com/citations?user=Y4qR6kIAAAAJ&amp;hl=en">Xixin Zhang</a><sup aria-label="equal contribution">*</sup></dt><dd>University of California San Diego</dd><dd>San Diego State University</dd></div>
+          <div><dt>Meng Jiang</dt><dd>University of Notre Dame</dd></div>
+        </dl>
+        <p id="equal-contribution" data-note>* Equal contribution.</p>
+      </div>
+      <div id="dek" class="dek" data-note>
+        <strong>TL;DR</strong>
+        <ul>
+          <li>We propose AGP-Accelerate, an interface through which an AI agent controls a robot to complete physical tasks faster. Across five manipulation tasks, the agent completes each task 2.2 to 4.9 times as fast on average as with our original <a href="https://agent-as-policy-2026.github.io/">Agent-as-Policy (AGP)</a> <a class="citation" href="#ref-6" aria-label="Reference 2, Agent as Policy for Robotic Manipulation">[2]</a>.</li>
+          <li>We address model waiting time in two ways. First, the agent needs fewer turns by planning several actions ahead, choosing reachable poses and keeping track of which objects a move may disturb. Second, we define reusable tools for measuring points and executing action sequences before the task begins. Across three tasks, the agent generates 51% less command text per run on average with this interface.</li>
+          <li>We equip AGP-Accelerate with additional tools for scene modeling and motion planning, including SAM 3D <a class="citation" href="#ref-12" aria-label="Reference 5, SAM 3D Objects">[5]</a> and cuRobo <a class="citation" href="#ref-13" aria-label="Reference 6, cuRoboV2">[6]</a>. These tools help the agent complete tasks faster and plan motions that keep the whole robot arm clear of modeled obstacles.</li>
+        </ul>
+      </div>
+    </header>
+
+    <div class="reading body-copy">
+      <section class="lead" aria-label="Introduction">
+        <p id="related-early" data-note class="article-prose">Robot-use agents (RUA) are AI agents that control robots autonomously without prewritten task programs or task-specific policy training. Our original paper, <em>Agent as Policy for Robotic Manipulation</em> <a class="citation" href="#ref-6" aria-label="Reference 2, Agent as Policy for Robotic Manipulation">[2]</a>, introduces <strong>Agent-as-Policy</strong> (AGP), an agentic harness for robotic manipulation. In AGP, the agent reads camera images and robot state, controls the robot’s movements, and uses each new observation to decide what to do next.</p>
+        <p id="related-agents" data-note class="article-prose">Despite its strong zero-shot capabilities across diverse robot tasks, AGP’s long completion times make it impractical for many real-world applications. In our original AGP evaluation, tasks such as block stacking and part assembly take roughly 20 to 40 minutes on average <a class="citation" href="#ref-6" aria-label="Reference 2, Agent as Policy for Robotic Manipulation">[2]</a>. Other related work also reports long completion times. <span id="related-astra-demo">A GPT-6-Astra demonstration on a dual-arm robot takes 18 minutes to collect toy blocks from a table into a basket <a class="citation" href="#ref-1" aria-label="Reference 1, Has GPT-6-Astra Achieved Embodied Intelligence?">[1]</a>.</span> <span id="related-amp1-demo">Apple’s AMP1 takes 182 seconds on average to place a cube and a banana in a bowl <a class="citation" href="#ref-amp1" aria-label="Reference 7, On Agentic Manipulation Policies">[7]</a>.</span> <span id="related-aa-robotics">Artificial Analysis AA-Robotics reports an average of 30 minutes per task attempt for GPT-6 Astra across eight physical tabletop tasks <a class="citation" href="#ref-aa-robotics" aria-label="Reference 8, Artificial Analysis AA-Robotics">[8]</a>.</span></p>
+        <p id="motivation" data-note class="article-prose">In this blog, we aim to shorten task completion time and lower model cost while preserving AGP’s performance on real robots.</p>
+      </section>
+
+      <section class="article-chapter" id="one-pick" aria-labelledby="control-loop">
+        <h2 id="control-loop" data-toc-id="toc-control-loop" data-note class="chapter-heading"><span class="section-number">1.</span> An Agent-as-Policy example</h2>
+        <p id="loop" data-note class="article-prose">We begin with a banana pick-and-place task to show how the agent observes, decides and acts. The task sounds simple, but it requires several decisions. The agent chooses a grasp pose that sets the position and orientation of the gripper, checks that the banana rises with the gripper, and selects a clear spot to release it. Whenever the agent needs a new decision, the robot waits for its next command. The two replay timelines span 147.00 seconds for Original AGP and 55.69 seconds for AGP-Accelerate. The replay below shows the two runs side by side.</p>
+        <figure class="paired-recording banana-trace" id="banana-trace" data-note data-label="Banana pick-and-place replay" aria-label="Recorded banana pick-and-place">
+          <div class="banana-trace__controls" aria-label="Robot replay controls">
+            <h3>Banana pick-and-place before and after acceleration <span class="replay-speed">(1× playback)</span></h3>
+            <p class="banana-trace__model" id="banana-model-settings" data-note data-label="Shared model settings"><strong>GPT-6.1 Terra</strong><span>High reasoning effort · Fast service tier</span></p>
+            <ul class="banana-trace__legend" id="banana-timing-key" aria-label="Timeline legend">
+              <li data-timing="model">Model response</li><li data-timing="execution">Robot and tools</li>
+            </ul>
+          </div>
+          <div class="trace-task-input" id="banana-stage-instruction" data-note data-label="User instruction for banana pick-and-place">
+            <strong>User instruction</strong>
+            <p id="banana-instruction">You operate the physical right arm. Move the single yellow banana model from the tabletop to the open shallow box beside it. Set it down on a clear area inside the box. After releasing the banana, withdraw the gripper and leave it empty and open. Verify the final scene from fresh images.</p>
+          </div>
+          <div class="trace-versions">
+            <button class="banana-replay-control" type="button" data-banana-play data-playing="false" aria-label="Play both recordings" title="Play both recordings" disabled></button>
+              <div class="trace-version" role="group" aria-labelledby="banana-original-version" data-trace-run="original" data-session="20261122_153015_banana_in_original_terra_fast_right">
+                <div class="trace-version__heading">
+                  <h4 id="banana-original-version">Original AGP</h4>
+                  <output id="banana-original-elapsed" for="banana-original-time" aria-live="off">0.00 s / 147.00 s</output>
+                </div>
+                <div class="trace-version__timeline">
+                  <div class="banana-trace__scrub">
+                    <div class="banana-trace__track" data-banana-track aria-hidden="true"></div>
+                    <input type="range" id="banana-original-time" aria-label="Original AGP elapsed time" min="0" max="0" step="0.001" value="0" disabled>
+                  </div>
+                  <p class="banana-trace__where" id="banana-original-status"></p>
+                </div>
+                <div class="banana-trace__motion" id="banana-original-motion" data-note data-label="Original AGP camera views">
+                  <div class="banana-trace__footage">
+                    <span class="banana-trace__overhead">Top-Cam RGB</span>
+                    <span class="banana-trace__wrist">Wrist-Cam RGB</span>
+                    <video data-banana-video poster="media/banana-original-preview.webp" muted playsinline preload="none" width="640" height="180" aria-label="Original AGP overhead and wrist views">
+                      <source src="media/banana-original-folded-640.mp4" type="video/mp4">
+                    </video>
+                    <div class="task-film-finish" data-banana-finish hidden>Finished in<strong></strong></div>
+                  </div>
+                </div>
+              </div>
+              <div class="trace-version" role="group" aria-labelledby="banana-version" data-trace-run="accelerated" data-session="20261122_202756_banana_place_in_box_03">
+                <div class="trace-version__heading">
+                  <h4 id="banana-version">AGP-Accelerate</h4>
+                  <output id="banana-elapsed" for="banana-time" aria-live="off">0.00 s / 55.69 s</output>
+                </div>
+                <div class="trace-version__timeline">
+                  <div class="banana-trace__scrub">
+                    <div class="banana-trace__track" data-banana-track aria-hidden="true"></div>
+                    <input type="range" id="banana-time" aria-label="AGP-Accelerate elapsed time" min="0" max="0" step="0.001" value="0" disabled>
+                  </div>
+                  <p class="banana-trace__where" id="banana-status"></p>
+                </div>
+                <div class="banana-trace__motion" id="banana-motion" data-note data-label="Overhead and wrist video">
+                  <div class="banana-trace__footage">
+                    <span class="banana-trace__overhead">Top-Cam RGB</span>
+                    <span class="banana-trace__wrist">Wrist-Cam RGB</span>
+                    <video data-banana-video poster="media/banana-03/from-folded.webp" muted playsinline preload="none" width="640" height="180" aria-label="AGP-Accelerate overhead and wrist views">
+                      <source src="media/banana-03/from-folded-640.mp4" type="video/mp4">
+                    </video>
+                    <div class="task-film-finish" data-banana-finish hidden>Finished in<strong></strong></div>
+                  </div>
+                </div>
+              </div>
+              <div class="banana-trace__conversation" data-trace-log="original">
+                <div class="trace-clock-header"><h4>Session context</h4><span class="trace-context-version">Original AGP</span></div>
+                <div class="banana-trace__log" id="banana-original-call-log" tabindex="0" role="region" aria-label="Original AGP session context">
+                  <ol class="banana-trace__rows" data-banana-rows></ol>
+                </div>
+              </div>
+              <div class="banana-trace__conversation" data-trace-log="accelerated">
+                <div class="trace-clock-header"><h4>Session context</h4><span class="trace-context-version">AGP-Accelerate</span></div>
+                <div class="banana-trace__log" id="banana-call-log" tabindex="0" role="region" aria-label="AGP-Accelerate session context">
+                  <ol class="banana-trace__rows" data-banana-rows>
+                    <li class="banana-trace__row" data-banana-time="0" data-observe-start="5.334" data-views-ready="5.630">
+                      <div class="banana-trace__stamp"><time datetime="PT0S">0.00 s</time></div>
+                      <div class="banana-trace__entry" id="banana-startup" data-note data-label="Launcher setup" data-kind="motion">
+                        <strong class="banana-trace__speaker">Launcher</strong>
+                        <p id="banana-policy-launch" data-note data-label="Session launch">In 7.02 s, the launcher moves the folded arm into position and captures color and depth images from the overhead and wrist cameras. The agent receives all four images with its task.</p>
+                        <div id="banana-camera" data-note data-label="Launcher’s opening camera observation" data-banana-initial></div>
+                      </div>
+                    </li>
+                  </ol>
+                </div>
+              </div>
+          </div>
+        </figure>
+        <script type="application/json" id="banana-original-data">{"duration":147,"instruction":"You operate the physical right arm. Move the single yellow banana model from the tabletop to the open shallow box beside it. Set it down on a clear area inside the box. After releasing the banana, withdraw the gripper and leave it empty and open. Verify the final scene from fresh images.","calls":[{"id":1,"tool":"status","request":{},"start":5.939,"end":6.24,"result":{"ok":true,"arm":"right","world_frame":"right_base","bridge_state":"ok","safety_state":"idle"},"images":[]},{"id":2,"tool":"state","request":{},"start":8.842,"end":8.976,"result":{"ok":true,"ee_pose":{"position":{"x":0.0054098377004265785,"y":-0.17564493417739868,"z":0.2528868019580841},"rotation":{"w":0.02087722159922123,"x":0.020861009135842323,"y":-0.7045731544494629,"z":0.7090173363685608}},"gripper_width_m":0.0953,"health":{"state":"ok","source_connected":true,"motion_enabled":true,"safety_state":"idle","active_action_request_id":null,"detail":""}},"images":[]},{"id":3,"tool":"frames","request":{"cams":["wrist","top"],"depth":true},"start":10.591,"end":11.116,"result":{"ok":true,"capture":1},"images":[{"src":"media/banana-original/0001_top.webp","label":"Overhead","alt":"Overhead camera view from capture 1.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0001_top.webp"},{"src":"media/banana-original/0001_wrist.webp","label":"Wrist","alt":"Wrist camera view from capture 1.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0001_wrist.webp"}],"depthViews":{"top":{"src":"media/banana-original/0001_top_depth.webp","width":1280,"height":720,"alt":"Overhead depth from the first capture"}}},{"id":4,"tool":"deproject","request":{"capture":1,"cam":"top","u":790,"v":533},"start":18.241,"end":18.33,"result":{"ok":true,"mode":"depth","point_base":{"x":0.1251,"y":0.1497,"z":0.0298},"depth_m":0.938,"valid_in_window":25},"images":[]},{"id":5,"tool":"deproject","request":{"capture":1,"cam":"top","u":740,"v":512},"start":18.506,"end":18.531,"result":{"ok":true,"mode":"depth","point_base":{"x":0.1489,"y":0.1996,"z":0.0278},"depth_m":0.942,"valid_in_window":25},"images":[]},{"id":6,"tool":"deproject","request":{"capture":1,"cam":"top","u":850,"v":530},"start":18.771,"end":18.932,"result":{"ok":true,"mode":"depth","point_base":{"x":0.1257,"y":0.0862,"z":0.0291},"depth_m":0.944,"valid_in_window":25},"images":[]},{"id":7,"tool":"deproject","request":{"capture":1,"cam":"top","u":950,"v":390},"start":19.036,"end":19.266,"result":{"ok":true,"mode":"depth","point_base":{"x":0.2745,"y":-0.0466,"z":0.0184},"depth_m":1.004,"valid_in_window":25},"images":[]},{"id":8,"tool":"deproject","request":{"capture":1,"cam":"top","u":900,"v":495},"start":19.501,"end":19.667,"result":{"ok":true,"mode":"depth","point_base":{"x":0.1575,"y":0.0354,"z":0.0472},"depth_m":0.939,"valid_in_window":25},"images":[]},{"id":9,"tool":"deproject","request":{"capture":1,"cam":"top","u":860,"v":320},"start":19.766,"end":19.868,"result":{"ok":true,"mode":"depth","point_base":{"x":0.3602,"y":0.0432,"z":0.0123},"depth_m":1.025,"valid_in_window":25},"images":[]},{"id":10,"tool":"deproject","request":{"capture":1,"cam":"top","u":950,"v":498},"start":20.031,"end":20.069,"result":{"ok":true,"mode":"depth","point_base":{"x":0.1581,"y":-0.0373,"z":0.0005},"depth_m":0.99,"valid_in_window":23},"images":[]},{"id":11,"tool":"deproject","request":{"capture":1,"cam":"top","u":1080,"v":210},"start":20.296,"end":20.47,"result":{"ok":true,"mode":"depth","point_base":{"x":0.4784,"y":-0.2217,"z":0.0398},"depth_m":1.051,"valid_in_window":25},"images":[]},{"id":12,"tool":"deproject","request":{"capture":1,"cam":"top","u":1030,"v":370},"start":20.562,"end":20.671,"result":{"ok":true,"mode":"depth","point_base":{"x":0.2958,"y":-0.1437,"z":0.0147},"depth_m":1.021,"valid_in_window":25},"images":[]},{"id":13,"tool":"move_ee","request":{"position":{"x":0.125,"y":0.15,"z":0.19},"rotation":{"w":0,"x":0.7071,"y":0.7071,"z":0},"mode":"plan"},"start":24.636,"end":37.464,"result":{"ok":true,"error":null,"ee_pose":{"position":{"x":0.12507539987564087,"y":0.15034031867980957,"z":0.19037312269210815},"rotation":{"w":-0.00017222845053765923,"x":0.7066595554351807,"y":0.7075536847114563,"z":0.00019903223437722772}},"duration_s":12.7,"target_reached":null},"images":[]},{"id":14,"tool":"frames","request":{"cams":["wrist","top"],"depth":true},"start":39.007,"end":39.535,"result":{"ok":true,"capture":2},"images":[{"src":"media/banana-original/0002_top.webp","label":"Overhead","alt":"Overhead camera view from capture 2.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0002_top.webp"},{"src":"media/banana-original/0002_wrist.webp","label":"Wrist","alt":"Wrist camera view from capture 2.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0002_wrist.webp"}]},{"id":15,"tool":"move_ee","request":{"position":{"x":0.125,"y":0.15,"z":0.018},"rotation":{"w":0,"x":0.7071,"y":0.7071,"z":0},"mode":"linear"},"start":46.578,"end":51.344,"result":{"ok":true,"error":null,"ee_pose":{"position":{"x":0.12538006901741028,"y":0.1495400220155716,"z":0.01782568357884884},"rotation":{"w":0.0018260156502947211,"x":0.7070618271827698,"y":0.7071489691734314,"z":-0.0007781526073813438}},"duration_s":4.7,"target_reached":true},"images":[]},{"id":16,"tool":"frames","request":{"cams":["wrist","top"],"depth":true},"start":53.361,"end":53.815,"result":{"ok":true,"capture":3},"images":[{"src":"media/banana-original/0003_top.webp","label":"Overhead","alt":"Overhead camera view from capture 3.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0003_top.webp"},{"src":"media/banana-original/0003_wrist.webp","label":"Wrist","alt":"Wrist camera view from capture 3.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0003_wrist.webp"}]},{"id":17,"tool":"gripper","request":{"action":"close"},"start":59.661,"end":63.034,"result":{"ok":true,"duration_s":3.2},"images":[]},{"id":18,"tool":"frames","request":{"cams":["wrist","top"],"depth":true},"start":64.474,"end":64.887,"result":{"ok":true,"capture":4},"images":[{"src":"media/banana-original/0004_top.webp","label":"Overhead","alt":"Overhead camera view from capture 4.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0004_top.webp"},{"src":"media/banana-original/0004_wrist.webp","label":"Wrist","alt":"Wrist camera view from capture 4.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0004_wrist.webp"}]},{"id":19,"tool":"move_delta","request":{"dpos":[0,0,0.06]},"start":68.327,"end":70.358,"result":{"ok":true,"error":null,"ee_pose":{"position":{"x":0.1260080188512802,"y":0.1500767320394516,"z":0.07905968278646469},"rotation":{"w":0.002042944310232997,"x":0.7070639133453369,"y":0.7071457505226135,"z":0.0011548317270353436}},"duration_s":1.8,"target_reached":true},"images":[]},{"id":20,"tool":"frames","request":{"cams":["wrist","top"],"depth":true},"start":72.294,"end":72.819,"result":{"ok":true,"capture":5},"images":[{"src":"media/banana-original/0005_top.webp","label":"Overhead","alt":"Overhead camera view from capture 5.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0005_top.webp"},{"src":"media/banana-original/0005_wrist.webp","label":"Wrist","alt":"Wrist camera view from capture 5.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0005_wrist.webp"}]},{"id":21,"tool":"move_delta","request":{"dpos":[0,0,0.11]},"start":79.634,"end":82.963,"result":{"ok":true,"error":null,"ee_pose":{"position":{"x":0.1258619874715805,"y":0.15000788867473602,"z":0.18840277194976807},"rotation":{"w":0.0020160565618425608,"x":0.7070614695549011,"y":0.7071488499641418,"z":-0.0007618669187650084}},"duration_s":3.1,"target_reached":true},"images":[]},{"id":22,"tool":"frames","request":{"cams":["wrist","top"],"depth":true},"start":84.537,"end":85.106,"result":{"ok":true,"capture":6},"images":[{"src":"media/banana-original/0006_top.webp","label":"Overhead","alt":"Overhead camera view from capture 6.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0006_top.webp"},{"src":"media/banana-original/0006_wrist.webp","label":"Wrist","alt":"Wrist camera view from capture 6.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0006_wrist.webp"}]},{"id":23,"tool":"move_ee","request":{"position":{"x":0.28,"y":-0.075,"z":0.185},"rotation":{"w":0,"x":0.7071,"y":0.7071,"z":0},"mode":"linear"},"start":91.911,"end":99.519,"result":{"ok":true,"error":null,"ee_pose":{"position":{"x":0.2797662019729614,"y":-0.07590831071138382,"z":0.1846318542957306},"rotation":{"w":0.0017808388220146298,"x":0.7151064276695251,"y":0.699006974697113,"z":-0.0029775535222142935}},"duration_s":7.4,"target_reached":true},"images":[]},{"id":24,"tool":"frames","request":{"cams":["wrist","top"],"depth":true},"start":101.33,"end":101.932,"result":{"ok":true,"capture":7},"images":[{"src":"media/banana-original/0007_top.webp","label":"Overhead","alt":"Overhead camera view from capture 7.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0007_top.webp"},{"src":"media/banana-original/0007_wrist.webp","label":"Wrist","alt":"Wrist camera view from capture 7.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0007_wrist.webp"}]},{"id":25,"tool":"move_ee","request":{"position":{"x":0.28,"y":-0.075,"z":0.04},"rotation":{"w":0,"x":0.7071,"y":0.7071,"z":0},"mode":"linear"},"start":110.189,"end":114.326,"result":{"ok":true,"error":null,"ee_pose":{"position":{"x":0.28000757098197937,"y":-0.0758589580655098,"z":0.03995432332158089},"rotation":{"w":0.002594361547380686,"x":0.7125704884529114,"y":0.7015912532806396,"z":-0.0025016895961016417}},"duration_s":3.9,"target_reached":true},"images":[]},{"id":26,"tool":"frames","request":{"cams":["wrist","top"],"depth":true},"start":115.749,"end":116.207,"result":{"ok":true,"capture":8},"images":[{"src":"media/banana-original/0008_top.webp","label":"Overhead","alt":"Overhead camera view from capture 8.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0008_top.webp"},{"src":"media/banana-original/0008_wrist.webp","label":"Wrist","alt":"Wrist camera view from capture 8.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0008_wrist.webp"}]},{"id":27,"tool":"gripper","request":{"action":"open"},"start":123.112,"end":124.732,"result":{"ok":true,"duration_s":1.5},"images":[]},{"id":28,"tool":"frames","request":{"cams":["wrist","top"],"depth":true},"start":127.084,"end":127.686,"result":{"ok":true,"capture":9},"images":[{"src":"media/banana-original/0009_top.webp","label":"Overhead","alt":"Overhead camera view from capture 9.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0009_top.webp"},{"src":"media/banana-original/0009_wrist.webp","label":"Wrist","alt":"Wrist camera view from capture 9.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0009_wrist.webp"}]},{"id":29,"tool":"move_delta","request":{"dpos":[0,0,0.14]},"start":132.817,"end":136.94,"result":{"ok":true,"error":null,"ee_pose":{"position":{"x":0.2802565097808838,"y":-0.0760657861828804,"z":0.179786816239357},"rotation":{"w":0.002624554093927145,"x":0.7131044268608093,"y":0.7010468244552612,"z":-0.0029252967797219753}},"duration_s":3.8,"target_reached":true},"images":[]},{"id":30,"tool":"frames","request":{"cams":["wrist","top"],"depth":true},"start":138.507,"end":139.023,"result":{"ok":true,"capture":10},"images":[{"src":"media/banana-original/0010_top.webp","label":"Overhead","alt":"Overhead camera view from capture 10.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0010_top.webp"},{"src":"media/banana-original/0010_wrist.webp","label":"Wrist","alt":"Wrist camera view from capture 10.","width":1280,"height":720,"thumbnail":"media/banana-original/thumbs/0010_wrist.webp"}]}],"messages":[{"at":3.632,"text":"I’ll inspect the robot interface and the current scene first, then measure the grasp and placement geometry from fresh depth images before moving the arm.","label":"Planning the first measurements"},{"at":18.14,"text":"The banana is outside the box, and the gripper reports a fully open width. The box has a clear area on its left side. I’m measuring the banana and box boundaries before choosing the approach.","label":"Choosing the approach"},{"at":67.908,"text":"The gripper closed around an object at a width consistent with the banana. I’ll lift a short distance and check that the banana follows before moving toward the box.","label":"Checking the grasp"},{"at":91.156,"text":"The short lift shows the banana moving with the gripper. The measured rim is about 4.7 cm above the table, and the banana is now well above it. I’ll carry it into the clear middle area of the box.","label":"Planning the transfer"},{"at":132.742,"text":"The gripper is open and the banana appears to be resting inside the box. I’ll withdraw vertically and inspect the unobstructed final scene.","label":"Preparing to withdraw"},{"at":146.256,"text":"The banana is resting fully inside the box, clear of the other objects. The gripper is open, empty, and withdrawn above the rim. Fresh images verify the final scene.","label":"Verifying placement","reasoningTokens":0}],"promptLogged":2.283,"toolSpans":[{"start":3.831,"end":3.885,"label":"Reading the robot interface","tool":"exec_command","commandIds":[],"reasoningTokens":0,"response":{"script_status":"completed"}},{"start":5.913,"end":6.394,"label":"Executing the robot client","tool":"exec_command","commandIds":[1],"reasoningTokens":0,"response":{"ok":true,"motion_enabled":true,"bridge_state":"ok","safety_state":"idle"}},{"start":8.819,"end":9.097,"label":"Executing the robot client","tool":"exec_command","commandIds":[2],"reasoningTokens":0,"response":{"ok":true,"gripper_width_m":0.0953,"ee_pose":{"position":{"x":0.0054098377004265785,"y":-0.17564493417739868,"z":0.2528868019580841}},"health":{"state":"ok","motion_enabled":true}}},{"start":10.569,"end":11.247,"label":"Executing the robot client","tool":"exec_command","commandIds":[3],"reasoningTokens":0,"response":{"ok":true,"capture":1,"files":{"wrist":{"rgb":"0001_wrist.png","depth_npy":"0001_wrist_depth.npy"},"top":{"rgb":"0001_top.png","depth_npy":"0001_top_depth.npy"}}}},{"start":12.705,"end":12.92,"label":"Loading camera images","tool":"view_image","commandIds":[],"imageSources":["media/banana-original/0001_top.webp","media/banana-original/0001_wrist.webp"],"reasoningTokens":0,"response":{}},{"start":18.219,"end":20.817,"label":"Executing the robot client","tool":"exec_command","commandIds":[4,5,6,7,8,9,10,11,12],"reasoningTokens":18,"response":{"results":[{"ok":true,"mode":"depth","point_base":{"x":0.1251,"y":0.1497,"z":0.0298},"depth_m":0.938,"valid_in_window":25,"id":4},{"ok":true,"mode":"depth","point_base":{"x":0.1489,"y":0.1996,"z":0.0278},"depth_m":0.942,"valid_in_window":25,"id":5},{"ok":true,"mode":"depth","point_base":{"x":0.1257,"y":0.0862,"z":0.0291},"depth_m":0.944,"valid_in_window":25,"id":6},{"ok":true,"mode":"depth","point_base":{"x":0.2745,"y":-0.0466,"z":0.0184},"depth_m":1.004,"valid_in_window":25,"id":7},{"ok":true,"mode":"depth","point_base":{"x":0.1575,"y":0.0354,"z":0.0472},"depth_m":0.939,"valid_in_window":25,"id":8},{"ok":true,"mode":"depth","point_base":{"x":0.3602,"y":0.0432,"z":0.0123},"depth_m":1.025,"valid_in_window":25,"id":9},{"ok":true,"mode":"depth","point_base":{"x":0.1581,"y":-0.0373,"z":0.0005},"depth_m":0.99,"valid_in_window":23,"id":10},{"ok":true,"mode":"depth","point_base":{"x":0.4784,"y":-0.2217,"z":0.0398},"depth_m":1.051,"valid_in_window":25,"id":11},{"ok":true,"mode":"depth","point_base":{"x":0.2958,"y":-0.1437,"z":0.0147},"depth_m":1.021,"valid_in_window":25,"id":12}]}},{"start":24.616,"end":25.777,"label":"Executing the robot client","tool":"exec_command","commandIds":[13],"reasoningTokens":113,"response":{"session_id":62112}},{"start":26.981,"end":37.698,"label":"Waiting for the running command","tool":"write_stdin","commandIds":[],"reasoningTokens":0,"response":{"ok":true,"error":null,"duration_s":12.7,"bridge_status":"completed","target_reached":null,"ee_pose":{"position":{"x":0.12507539987564087,"y":0.15034031867980957,"z":0.19037312269210815}}}},{"start":38.986,"end":39.662,"label":"Executing the robot client","tool":"exec_command","commandIds":[14],"reasoningTokens":0,"response":{"ok":true,"capture":2,"files":{"wrist":{"rgb":"0002_wrist.png","depth_npy":"0002_wrist_depth.npy"},"top":{"rgb":"0002_top.png","depth_npy":"0002_top_depth.npy"}}}},{"start":41.149,"end":41.233,"label":"Loading camera images","tool":"view_image","commandIds":[],"imageSources":["media/banana-original/0002_top.webp","media/banana-original/0002_wrist.webp"],"reasoningTokens":0,"response":{}},{"start":46.557,"end":47.717,"label":"Executing the robot client","tool":"exec_command","commandIds":[15],"reasoningTokens":61,"response":{"session_id":69640}},{"start":48.993,"end":51.435,"label":"Waiting for the running command","tool":"write_stdin","commandIds":[],"reasoningTokens":0,"response":{"ok":true,"error":null,"duration_s":4.7,"bridge_status":"completed","target_reached":true,"ee_pose":{"position":{"x":0.12538006901741028,"y":0.1495400220155716,"z":0.01782568357884884}}}},{"start":53.333,"end":54.017,"label":"Executing the robot client","tool":"exec_command","commandIds":[16],"reasoningTokens":0,"response":{"ok":true,"capture":3,"files":{"wrist":{"rgb":"0003_wrist.png","depth_npy":"0003_wrist_depth.npy"},"top":{"rgb":"0003_top.png","depth_npy":"0003_top_depth.npy"}}}},{"start":57.107,"end":57.184,"label":"Loading camera images","tool":"view_image","commandIds":[],"imageSources":["media/banana-original/0003_top.webp"],"reasoningTokens":0,"response":{}},{"start":59.639,"end":63.117,"label":"Executing the robot client","tool":"exec_command","commandIds":[17],"reasoningTokens":0,"response":{"ok":true,"width_m":0.0278,"bridge_status":"completed","duration_s":3.2}},{"start":64.449,"end":65.129,"label":"Executing the robot client","tool":"exec_command","commandIds":[18],"reasoningTokens":0,"response":{"ok":true,"capture":4,"files":{"wrist":{"rgb":"0004_wrist.png","depth_npy":"0004_wrist_depth.npy"},"top":{"rgb":"0004_top.png","depth_npy":"0004_top_depth.npy"}}}},{"start":66.269,"end":66.332,"label":"Loading camera images","tool":"view_image","commandIds":[],"imageSources":["media/banana-original/0004_top.webp"],"reasoningTokens":0,"response":{}},{"start":68.305,"end":69.467,"label":"Executing the robot client","tool":"exec_command","commandIds":[19],"reasoningTokens":0,"response":{"session_id":95530}},{"start":70.595,"end":70.677,"label":"Waiting for the running command","tool":"write_stdin","commandIds":[],"reasoningTokens":0,"response":{"ok":true,"error":null,"duration_s":1.8,"bridge_status":"completed","target_reached":true,"ee_pose":{"position":{"x":0.1260080188512802,"y":0.1500767320394516,"z":0.07905968278646469}}}},{"start":72.273,"end":72.95,"label":"Executing the robot client","tool":"exec_command","commandIds":[20],"reasoningTokens":0,"response":{"ok":true,"capture":5,"files":{"wrist":{"rgb":"0005_wrist.png","depth_npy":"0005_wrist_depth.npy"},"top":{"rgb":"0005_top.png","depth_npy":"0005_top_depth.npy"}}}},{"start":74.429,"end":74.502,"label":"Loading camera images","tool":"view_image","commandIds":[],"imageSources":["media/banana-original/0005_top.webp","media/banana-original/0005_wrist.webp"],"reasoningTokens":0,"response":{}},{"start":79.611,"end":80.775,"label":"Executing the robot client","tool":"exec_command","commandIds":[21],"reasoningTokens":14,"response":{"session_id":47452}},{"start":81.986,"end":83.09,"label":"Waiting for the running command","tool":"write_stdin","commandIds":[],"reasoningTokens":0,"response":{"ok":true,"error":null,"duration_s":3.1,"bridge_status":"completed","target_reached":true,"ee_pose":{"position":{"x":0.1258619874715805,"y":0.15000788867473602,"z":0.18840277194976807}}}},{"start":84.516,"end":85.192,"label":"Executing the robot client","tool":"exec_command","commandIds":[22],"reasoningTokens":0,"response":{"ok":true,"capture":6,"files":{"wrist":{"rgb":"0006_wrist.png","depth_npy":"0006_wrist_depth.npy"},"top":{"rgb":"0006_top.png","depth_npy":"0006_top_depth.npy"}}}},{"start":86.542,"end":86.735,"label":"Loading camera images","tool":"view_image","commandIds":[],"imageSources":["media/banana-original/0006_top.webp"],"reasoningTokens":0,"response":{}},{"start":91.889,"end":93.051,"label":"Executing the robot client","tool":"exec_command","commandIds":[23],"reasoningTokens":120,"response":{"session_id":70229}},{"start":94.357,"end":99.77,"label":"Waiting for the running command","tool":"write_stdin","commandIds":[],"reasoningTokens":0,"response":{"ok":true,"error":null,"duration_s":7.4,"bridge_status":"completed","target_reached":true,"ee_pose":{"position":{"x":0.2797662019729614,"y":-0.07590831071138382,"z":0.1846318542957306}}}},{"start":101.309,"end":102.185,"label":"Executing the robot client","tool":"exec_command","commandIds":[24],"reasoningTokens":0,"response":{"ok":true,"capture":7,"files":{"wrist":{"rgb":"0007_wrist.png","depth_npy":"0007_wrist_depth.npy"},"top":{"rgb":"0007_top.png","depth_npy":"0007_top_depth.npy"}}}},{"start":103.813,"end":104.129,"label":"Loading camera images","tool":"view_image","commandIds":[],"imageSources":["media/banana-original/0007_top.webp","media/banana-original/0007_wrist.webp"],"reasoningTokens":0,"response":{}},{"start":110.166,"end":111.329,"label":"Executing the robot client","tool":"exec_command","commandIds":[25],"reasoningTokens":119,"response":{"session_id":82611}},{"start":113.031,"end":114.446,"label":"Waiting for the running command","tool":"write_stdin","commandIds":[],"reasoningTokens":0,"response":{"ok":true,"error":null,"duration_s":3.9,"bridge_status":"completed","target_reached":true,"ee_pose":{"position":{"x":0.28000757098197937,"y":-0.0758589580655098,"z":0.03995432332158089}}}},{"start":115.728,"end":116.403,"label":"Executing the robot client","tool":"exec_command","commandIds":[26],"reasoningTokens":0,"response":{"ok":true,"capture":8,"files":{"wrist":{"rgb":"0008_wrist.png","depth_npy":"0008_wrist_depth.npy"},"top":{"rgb":"0008_top.png","depth_npy":"0008_top_depth.npy"}}}},{"start":117.996,"end":118.057,"label":"Loading camera images","tool":"view_image","commandIds":[],"imageSources":["media/banana-original/0008_top.webp","media/banana-original/0008_wrist.webp"],"reasoningTokens":0,"response":{}},{"start":123.088,"end":124.969,"label":"Executing the robot client","tool":"exec_command","commandIds":[27],"reasoningTokens":38,"response":{"ok":true,"width_m":0.0933,"bridge_status":"completed","duration_s":1.5}},{"start":127.063,"end":127.94,"label":"Executing the robot client","tool":"exec_command","commandIds":[28],"reasoningTokens":0,"response":{"ok":true,"capture":9,"files":{"wrist":{"rgb":"0009_wrist.png","depth_npy":"0009_wrist_depth.npy"},"top":{"rgb":"0009_top.png","depth_npy":"0009_top_depth.npy"}}}},{"start":129.594,"end":129.635,"label":"Loading camera images","tool":"view_image","commandIds":[],"imageSources":["media/banana-original/0009_top.webp"],"reasoningTokens":0,"response":{}},{"start":132.795,"end":133.957,"label":"Executing the robot client","tool":"exec_command","commandIds":[29],"reasoningTokens":10,"response":{"session_id":32231}},{"start":135.296,"end":137.073,"label":"Waiting for the running command","tool":"write_stdin","commandIds":[],"reasoningTokens":0,"response":{"ok":true,"error":null,"duration_s":3.8,"bridge_status":"completed","target_reached":true,"ee_pose":{"position":{"x":0.2802565097808838,"y":-0.0760657861828804,"z":0.179786816239357}}}},{"start":138.485,"end":139.163,"label":"Executing the robot client","tool":"exec_command","commandIds":[30],"reasoningTokens":0,"response":{"ok":true,"capture":10,"files":{"wrist":{"rgb":"0010_wrist.png","depth_npy":"0010_wrist_depth.npy"},"top":{"rgb":"0010_top.png","depth_npy":"0010_top_depth.npy"}}}},{"start":140.912,"end":140.964,"label":"Loading camera images","tool":"view_image","commandIds":[],"imageSources":["media/banana-original/0010_top.webp","media/banana-original/0010_wrist.webp"],"reasoningTokens":0,"response":{}},{"start":143.909,"end":143.944,"label":"Recording the task result","tool":"exec_command","commandIds":[],"reasoningTokens":9,"response":{"script_status":"completed"}}]}</script>
+        <script type="application/json" id="banana-trace-data">{"duration":55.689,"events":[{"id":"instruction","start":4.746,"end":4.746,"state":{"tcp":[0.3534,0.0152,0.3578],"gap_mm":95.3,"gripper":"open"},"images":[{"src":"media/banana-03/top.webp","thumbnail":"media/banana-03/thumbs/top.webp","label":"Top-Cam RGB","alt":"Top-Cam RGB at the start of the run.","width":1280,"height":720},{"src":"media/banana-03/depth_of_top.webp","thumbnail":"media/banana-03/thumbs/depth_of_top.webp","label":"Top-Cam Depth","alt":"Top-Cam Depth at the start of the run.","width":1280,"height":720},{"src":"media/banana-03/right_wrist.webp","thumbnail":"media/banana-03/thumbs/right_wrist.webp","label":"Wrist-Cam RGB","alt":"Wrist-Cam RGB at the start of the run.","width":1280,"height":720},{"src":"media/banana-03/depth_of_right_wrist.webp","thumbnail":"media/banana-03/thumbs/depth_of_right_wrist.webp","label":"Wrist-Cam Depth","alt":"Wrist-Cam Depth at the start of the run.","width":1280,"height":720}]},{"id":"measure","label":"Measure","tool":"measure","start":10.501,"end":10.833,"code":"measure(observation_id=\"o1\")\n  b: R top 800,548 pose banana surface vis=yellow banana surface\n  d: R top 968,397 box floor vis=clear wooden floor","request":"{\n  \"observation_id\": \"o1\",\n  \"queries\": [\n    \"b: R top 800,548 pose banana surface vis=yellow banana surface\",\n    \"d: R top 968,397 box floor vis=clear wooden floor\"\n  ]\n}","images":[{"src":"media/banana-03/measure-pose.webp","thumbnail":"media/banana-03/thumbs/measure-pose.webp","label":"Banana pose","alt":"Returned pose crop showing the banana’s estimated long axis.","width":410,"height":304}],"actions":[],"reasoningTokens":0,"points":[{"label":"Banana surface","uv":[800,548],"xyz":[0.109,0.1425,0.0364],"markerLabel":"b"},{"label":"Clear box floor","uv":[968,397],"xyz":[0.2668,-0.0674,0.015],"markerLabel":"d"}],"description":"Use overhead pixel coordinates (u, v) to measure the banana surface b (800, 548) and the box floor d (968, 397). Estimate the banana’s orientation."},{"id":"grasp","label":"Grasp and lift","tool":"run","start":13.042,"end":25.296,"code":"run(observation_id=\"o1\")\n  R ee b+0,0,.045 down25 plan obs\n  R ee b+0,0,-.008 contact slow\n  R close gap\u003c55 gap>3\n  R d 0,0,.07 retreat","request":"{\n  \"observation_id\": \"o1\",\n  \"evidence\": {\n    \"clearance\": \"space above banana is clear\",\n    \"target_unchanged\": \"banana remains on tabletop\"\n  },\n  \"steps\": [\n    \"R ee b+0,0,.045 down25 plan obs\",\n    \"R ee b+0,0,-.008 contact slow\",\n    \"R close gap\u003c55 gap>3\",\n    \"R d 0,0,.07 retreat\"\n  ],\n  \"show\": \"rw\"\n}","images":[{"src":"media/banana-03/grasp-wrist.webp","thumbnail":"media/banana-03/thumbs/grasp-wrist.webp","label":"Wrist-Cam RGB","alt":"Wrist-Cam RGB returned by run().","width":1280,"height":720},{"src":"media/banana-03/grasp-wrist-depth.webp","thumbnail":"media/banana-03/thumbs/grasp-wrist-depth.webp","label":"Wrist-Cam Depth","alt":"Wrist-Cam Depth returned by run().","width":1280,"height":720}],"actions":[{"label":"Move above the banana","duration":3.3},{"label":"Lower into grasp","duration":1.9},{"label":"Close until contact","duration":4.0},{"label":"Lift the banana","duration":1.4}],"reasoningTokens":18,"state":{"tcp":[0.1084,0.1482,0.0938],"gap_mm":24.7,"gripper":"closed"},"remeasurement":{"id":"approach-depth","end":17.097,"images":[{"label":"Wrist depth before descent","src":"media/banana-03/approach-depth.webp","thumbnail":"media/banana-03/thumbs/approach-depth.webp","width":1280,"height":720,"alt":"Wrist depth before descent with the banana surface sampled at pixel (645, 469).","points":[{"label":"Banana surface","uv":[645,469],"depthMm":135.3}]}],"start":16.52},"description":"Approach 4.5 cm above the banana. Aim 8 mm below the measured surface, close the gripper with a required opening between 3 and 55 mm, then lift 7 cm."},{"id":"carry","label":"Carry over the rim","tool":"run","start":27.938,"end":33.172,"code":"run(observation_id=\"o5\")\n  R d 0,0,.055 retreat\n  R ee d+0,0,.14 transfer","request":"{\n  \"observation_id\": \"o5\",\n  \"evidence\": {\n    \"clearance\": \"air above banana and box rim is clear\",\n    \"target_unchanged\": \"open box floor remains clear\"\n  },\n  \"steps\": [\n    \"R d 0,0,.055 retreat\",\n    \"R ee d+0,0,.14 transfer\"\n  ],\n  \"show\": \"top\"\n}","images":[{"src":"media/banana-03/carry-top.webp","thumbnail":"media/banana-03/thumbs/carry-top.webp","label":"Top-Cam RGB","alt":"Top-Cam RGB returned by run().","width":1280,"height":720},{"src":"media/banana-03/carry-top-depth.webp","thumbnail":"media/banana-03/thumbs/carry-top-depth.webp","label":"Top-Cam Depth","alt":"Top-Cam Depth returned by run().","width":1280,"height":720}],"actions":[{"label":"Lift clear of the rim","duration":1.2},{"label":"Carry over the box floor","duration":3.1}],"reasoningTokens":68,"state":{"tcp":[0.2675,-0.0689,0.1553],"gap_mm":24.7,"gripper":"closed"},"description":"Lift another 5.5 cm, then carry the banana to a point 14 cm above the measured box floor."},{"id":"place","label":"Shift left and lower","tool":"run","start":36.17,"end":44.117,"code":"run(observation_id=\"o7\")\n  R ee d+0,.055,.14 transfer\n  R ee d+0,.055,.025 place slow","request":"{\n  \"observation_id\": \"o7\",\n  \"evidence\": {\n    \"clearance\": \"space above the box and left floor is clear\",\n    \"target_unchanged\": \"box floor remains open\"\n  },\n  \"steps\": [\n    \"R ee d+0,.055,.14 transfer\",\n    \"R ee d+0,.055,.025 place slow\"\n  ],\n  \"show\": \"top rw\"\n}","images":[{"src":"media/banana-03/place-top.webp","thumbnail":"media/banana-03/thumbs/place-top.webp","label":"Top-Cam RGB","alt":"Top-Cam RGB returned by run().","width":1280,"height":720},{"src":"media/banana-03/place-top-depth.webp","thumbnail":"media/banana-03/thumbs/place-top-depth.webp","label":"Top-Cam Depth","alt":"Top-Cam Depth returned by run().","width":1280,"height":720},{"src":"media/banana-03/place-wrist.webp","thumbnail":"media/banana-03/thumbs/place-wrist.webp","label":"Wrist-Cam RGB","alt":"Wrist-Cam RGB returned by run().","width":1280,"height":720},{"src":"media/banana-03/place-wrist-depth.webp","thumbnail":"media/banana-03/thumbs/place-wrist-depth.webp","label":"Wrist-Cam Depth","alt":"Wrist-Cam Depth returned by run().","width":1280,"height":720}],"actions":[{"label":"Shift toward the open left side","duration":1.2},{"label":"Lower onto the box floor","duration":4.7}],"reasoningTokens":74,"state":{"tcp":[0.2766,-0.0154,0.0536],"gap_mm":24.6,"gripper":"closed"},"description":"Shift 5.5 cm toward the open side of the box and lower the hand to 2.5 cm above the measured floor."},{"id":"release","label":"Release and withdraw","tool":"run","start":46.629,"end":53.17,"code":"run(observation_id=\"o9\")\n  R open support=banana is resting on wooden box floor\n  R d 0,0,.12 retreat\n  R home","request":"{\n  \"observation_id\": \"o9\",\n  \"evidence\": {\n    \"clearance\": \"vertical path above gripper is clear\"\n  },\n  \"steps\": [\n    \"R open support=banana is resting on wooden box floor\",\n    \"R d 0,0,.12 retreat\",\n    \"R home\"\n  ],\n  \"show\": \"top\"\n}","images":[{"src":"media/banana-03/release-top.webp","thumbnail":"media/banana-03/thumbs/release-top.webp","label":"Top-Cam RGB","alt":"Top-Cam RGB returned by run().","width":1280,"height":720},{"src":"media/banana-03/release-top-depth.webp","thumbnail":"media/banana-03/thumbs/release-top-depth.webp","label":"Top-Cam Depth","alt":"Top-Cam Depth returned by run().","width":1280,"height":720}],"actions":[{"label":"Open the gripper","duration":1.5},{"label":"Withdraw above the rim","duration":1.5},{"label":"Return home","duration":2.4}],"reasoningTokens":26,"state":{"tcp":[0.3541,0.016,0.3559],"gap_mm":95.3,"gripper":"open"},"description":"Open the gripper with the banana supported by the box floor. Lift the gripper 12 cm and return home."},{"id":"verify","label":"Verify placement","tool":"assess","start":55.397,"end":55.401,"code":"assess(observation_id=\"o12\")\n  outcome=success\n  Banana rests fully inside the wooden box on the floor. Gripper is open and clear at home.","request":"{\n  \"observation_id\": \"o12\",\n  \"outcome\": \"success\",\n  \"evidence\": {\n    \"summary\": \"Banana rests fully inside the wooden box on the floor. Gripper is open and clear at home.\"\n  }\n}","images":[],"actions":[],"description":"Record a successful placement based on the final overhead observation.","reasoningTokens":null,"result":{"ok":true,"agent_claim":"success","observation_id":"o12"}}],"comments":[{"at":10.063,"text":"I’ll measure the banana and an open area of the box, then grasp, lift, place, and verify it.","label":"Planning the placement"},{"at":12.448,"text":"The banana’s middle is clear, and the box floor has open space. I’ll approach across the banana’s narrow side and verify the grasp.","label":"Choosing a grasp"},{"at":27.635,"text":"The banana is held with a 25 mm gap and followed the lift. I’ll raise it over the rim and transfer toward the open floor.","label":"Checking the lift"},{"at":35.759,"text":"The banana is above the box but close to the fruit on the right. I’ll shift it toward the open left side before lowering.","label":"Choosing clearance in the box"},{"at":46.322,"text":"The lowering stopped against support, and the wrist view shows the banana over the wooden floor. I’ll release and withdraw vertically.","label":"Checking support"},{"at":55.172,"text":"The fresh top image shows the banana fully inside the box on its floor; the open gripper has returned clear.","label":"Verifying placement"}],"timings":[{"kind":"arm","label":"Move above the banana","start":13.189,"end":16.088},{"kind":"camera","label":"Taking a camera image","start":16.403,"end":16.54},{"kind":"camera","label":"Taking a camera image","start":16.546,"end":16.665},{"kind":"arm","label":"Lower into grasp","start":17.097,"end":18.592},{"kind":"camera","label":"Taking a camera image","start":18.885,"end":19.071},{"kind":"gripper","label":"Close gripper, first step","start":19.189,"end":19.817},{"kind":"gripper","label":"Close until contact","start":19.818,"end":21.945},{"kind":"camera","label":"Taking a camera image","start":23.068,"end":23.205},{"kind":"camera","label":"Taking a camera image","start":23.211,"end":23.336},{"kind":"arm","label":"Lift the banana","start":23.539,"end":24.629},{"kind":"camera","label":"Taking a camera image","start":24.962,"end":25.143},{"kind":"arm","label":"Lift clear of the rim","start":28.072,"end":28.95},{"kind":"camera","label":"Taking a camera image","start":29.274,"end":29.414},{"kind":"camera","label":"Taking a camera image","start":29.417,"end":29.61},{"kind":"arm","label":"Carry over the box floor","start":29.768,"end":32.507},{"kind":"camera","label":"Taking a camera image","start":32.831,"end":33.016},{"kind":"arm","label":"Shift toward the open left side","start":36.277,"end":37.155},{"kind":"camera","label":"Taking a camera image","start":37.499,"end":37.689},{"kind":"arm","label":"Lower onto the box floor","start":37.843,"end":42.266},{"kind":"arm","label":"Settle the arm after lowering","start":42.54,"end":43.619},{"kind":"camera","label":"Taking a camera image","start":43.65,"end":43.821},{"kind":"gripper","label":"Open the gripper","start":46.64,"end":48.126},{"kind":"camera","label":"Taking a camera image","start":48.147,"end":48.358},{"kind":"arm","label":"Withdraw above the rim","start":48.561,"end":49.803},{"kind":"camera","label":"Taking a camera image","start":50.099,"end":50.298},{"kind":"arm","label":"Return home","start":50.416,"end":52.492},{"kind":"camera","label":"Taking a camera image","start":52.835,"end":53.034}],"preparation":{"promptLogged":7.016,"policyStart":4.746,"moveStart":0.508,"moveEnd":4.318}}</script>
+      </section>
+
+
+      <section class="methods-chapter article-chapter" aria-labelledby="latency">
+        <header class="methods-intro" id="accelerate" data-note>
+          <h2 id="latency" data-toc-id="toc-latency" data-note class="chapter-heading"><span class="section-number">2.</span> How AGP-Accelerate cuts task completion time</h2>
+          <p id="model-wait" data-note>In our original AGP evaluation, mean run times across eight tasks range from about 18 to 51 minutes. In the original banana pick-and-place replay above, 67% of elapsed time falls outside tool calls. Robot motion and tool calls account for the other 33%. The chart below compares the time spent on model responses and robot motion and tool calls in the two runs.</p>
+        </header>
+        <figure class="time-share" id="pyramid-result" data-note data-label="Time breakdown of the two banana pick-and-place runs">
+          <h4 id="pyramid-detail-heading" data-note>Where the time goes</h4>
+          <div class="replay-time-chart">
+            <div class="replay-time-axis" aria-label="Shared elapsed time scale from zero to 150 seconds"><span style="--at:0%">0 s</span><span style="--at:20%">30 s</span><span style="--at:40%">60 s</span><span style="--at:60%">90 s</span><span style="--at:80%">120 s</span><span style="--at:100%">150 s</span></div>
+            <div class="replay-time-row" id="pyramid-caption" data-note data-label="Original AGP time shares">
+              <div class="replay-time-heading"><strong>Original AGP</strong><b>147.00 s</b></div>
+              <div class="replay-time-plot">
+                <div class="replay-time-bar" style="width:98%" role="img" aria-label="Original AGP takes 147.00 seconds. Model response accounts for 98.76 seconds, 67.2 percent. Robot motion and tool calls account for 48.24 seconds, 32.8 percent. The common scale ends at 150 seconds.">
+                  <span class="replay-time-segment" style="width:67.182993197%"><span class="replay-time-value"><b>98.76 s</b><small>67.2%</small></span></span>
+                  <span class="replay-time-segment" style="width:32.817006803%"><span class="replay-time-value"><b>48.24 s</b><small>32.8%</small></span></span>
+                </div>
+              </div>
+            </div>
+            <div class="replay-time-row" id="pyramid-takeaway" data-note data-label="AGP-Accelerate time shares">
+              <div class="replay-time-heading"><strong>AGP-Accelerate</strong><b>55.69 s</b></div>
+              <div class="replay-time-plot">
+                <div class="replay-time-bar" style="width:37.126%" role="img" aria-label="AGP-Accelerate takes 55.69 seconds. Model response accounts for 23.38 seconds, 42.0 percent. Robot motion and tool calls account for 32.31 seconds, 58.0 percent. The common scale ends at 150 seconds.">
+                  <span class="replay-time-segment" style="width:41.977768499%"><span class="replay-time-value"><b>23.38 s</b><small>42.0%</small></span></span>
+                  <span class="replay-time-segment" style="width:58.022231501%"><span class="replay-time-value"><b>32.31 s</b><small>58.0%</small></span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <ul class="replay-time-legend" aria-label="Time categories">
+            <li>Model response</li>
+            <li>Robot motion and tool calls</li>
+          </ul>
+        </figure>
+        <div id="accelerate-intro" class="delay-factors" data-note>
+          <p>The chart above shows that model response accounts for most of the original run. The time spent waiting for the model depends on two factors. AGP-Accelerate addresses both through the robot control interface.</p>
+          <ol>
+            <li><strong><a href="#retry-heading">Number of model turns.</a></strong> The number of model turns needed to complete a task depends on several factors. These include how many requests an action needs, errors that require retries and repeated measurements. AGP-Accelerate addresses these factors by planning several steps ahead in one turn, preventing errors that lead to retries and tracking what each move changes in the scene.</li>
+            <li><strong><a href="#reasoning-heading">Time per model turn.</a></strong> A single model turn can take substantial time. For example, writing the next command can take several seconds. AGP-Accelerate provides robot tools that let the agent express the same action with less code.</li>
+          </ol>
+        </div>
+        <h3 class="methods-question subchapter-heading" id="retry-heading" data-toc-id="toc-turn-count" data-note><span class="section-number">2.1</span> How can we reduce the number of model turns?</h3>
+        <p id="robot-interfaces" class="methods-lead" data-note>The agent can save turns by planning several steps ahead, avoiding errors that lead to retries and keeping a working memory of the scene across moves.</p>
+        <h4 class="methods-topic" id="command-granularity" data-note>Solution 1: Plan several steps ahead in one turn</h4>
+        <p id="accelerate-code-workflow" class="methods-lead" data-note data-label="Planning several steps ahead">When picking up and placing an object, people often plan several actions together, anticipating each action’s result and how it sets up the next. In the original AGP run, the agent instead sends one action at a time and repeatedly checks its progress. AGP-Accelerate lets the agent specify such a sequence in one request. The executor runs the steps in order, checks the supplied conditions and returns results and images when the sequence finishes or stops early. Two action sequences from the banana pick-and-place runs show how this reduces model turns between actions.</p>
+        <div class="sequence-examples" id="sequence-examples">
+          <div class="sequence-tabs" role="tablist" aria-label="Robot action sequences">
+            <button class="sequence-tab" id="grasp-sequence-heading" type="button" role="tab" aria-selected="true" aria-controls="grasp-sequence-panel">Grasp and lift</button>
+            <button class="sequence-tab" id="release-sequence-heading" type="button" role="tab" aria-selected="false" aria-controls="release-sequence-panel" tabindex="-1">Release and withdraw</button>
+          </div>
+          <div class="sequence-case" role="tabpanel" id="grasp-sequence-panel" aria-labelledby="grasp-sequence-heading" tabindex="0">
+          <p id="grasp-sequence-explanation" data-note>The banana pick-and-place recordings in Section 1 show the agent approaching the banana, lowering and closing the gripper, and lifting. Original AGP takes 15 model turns to issue these commands, check their progress and inspect images. AGP-Accelerate specifies the four actions and a gripper opening condition in one request. The executor runs the sequence and returns the result and images.</p>
+          <figure class="task-film planning-recording sequence-comparison" id="grasp-turn-film" data-note data-loop data-label="Grasp and lift comparison" aria-labelledby="grasp-sequence-heading">
+            <div class="task-film-player">
+              <div class="sequence-feeds">
+                <div class="tower-feed sequence-feed" data-sequence-lane="original">
+                  <strong class="sequence-system">Original AGP</strong>
+                  <div class="sequence-camera" id="grasp-camera-original" data-note data-label="Original AGP grasp recording">
+                    <output class="sequence-elapsed" data-elapsed-only for="grasp-track-original" aria-live="off" aria-label="Original AGP elapsed time">0.0 s</output>
+                    <span class="sequence-action" id="grasp-phase-original">Waiting for model reply</span>
+                    <video data-review-clock controls muted playsinline preload="metadata" width="480" height="304" poster="media/banana-grasp-original.webp" src="media/banana-grasp-original.mp4" aria-label="Original AGP grasp and lift recording"></video>
+                    <div class="task-film-finish" data-finish hidden><strong>Lift confirmed</strong><span>53.7 s</span></div>
+                  </div>
+                  <div class="sequence-track" hidden>
+                    <strong class="sequence-track-title"><span><span class="sequence-track-system">Original AGP · </span>15 model turns</span><span>53.7 s</span></strong>
+                    <div class="sequence-rail">
+                      <div class="sequence-band" aria-hidden="true"><div class="sequence-segments"></div></div>
+                      <i class="sequence-playhead" aria-hidden="true"></i>
+                      <input id="grasp-track-original" type="range" min="0" max="53.666667" step="any" value="0" aria-label="Seek both grasp recordings on the Original AGP timeline" aria-describedby="grasp-phase-original">
+                    </div>
+                    <div class="sequence-axis" aria-hidden="true"><span>0</span><span>53.7 s</span></div>
+                  </div>
+                </div>
+                <div class="tower-feed sequence-feed" data-sequence-lane="accelerated">
+                  <strong class="sequence-system">AGP-Accelerate</strong>
+                  <div class="sequence-camera" id="grasp-camera-accelerated" data-note data-label="AGP-Accelerate grasp recording">
+                    <output class="sequence-elapsed" data-elapsed-only for="grasp-track-accelerated" aria-live="off" aria-label="AGP-Accelerate elapsed time">0.0 s</output>
+                    <span class="sequence-action" id="grasp-phase-accelerated">Waiting for model reply</span>
+                    <video controls muted playsinline preload="metadata" width="480" height="304" poster="media/banana-grasp-accelerated.webp" src="media/banana-grasp-accelerated.mp4" aria-label="AGP-Accelerate grasp and lift recording"></video>
+                    <div class="task-film-finish" data-finish hidden><strong>Lift confirmed</strong><span>14.5 s</span></div>
+                  </div>
+                  <div class="sequence-track" hidden>
+                    <strong class="sequence-track-title"><span><span class="sequence-track-system">AGP-Accelerate · </span>1 model turn</span><span>14.5 s</span></strong>
+                    <div class="sequence-rail">
+                      <div class="sequence-band" aria-hidden="true"><div class="sequence-segments"></div></div>
+                      <i class="sequence-playhead" aria-hidden="true"></i>
+                      <input id="grasp-track-accelerated" type="range" min="0" max="14.458333" step="any" value="0" aria-label="Seek both grasp recordings on the AGP-Accelerate timeline" aria-describedby="grasp-phase-accelerated">
+                    </div>
+                    <div class="sequence-axis" aria-hidden="true"><span>0</span><span>14.5 s</span></div>
+                  </div>
+                </div>
+                <div class="task-film-controls" hidden>
+                  <button class="task-film-toggle" type="button" aria-label="Play both recordings" aria-pressed="false">Play</button>
+                </div>
+              </div>
+              <div class="sequence-legend" aria-label="Timeline colors">
+                <span><i data-phase="model"></i>Waiting for model reply</span>
+                <span><i data-phase="work"></i>Robot and tools</span>
+              </div>
+            </div>
+          </figure>
+        </div>
+          <div class="sequence-case" role="tabpanel" id="release-sequence-panel" aria-labelledby="release-sequence-heading" tabindex="0" hidden>
+          <p id="release-sequence-explanation" data-note>The same approach applies after placement. In the recordings below, Original AGP sends separate requests to open the gripper, lift clear of the box and move aside, with model replies between the actions. AGP-Accelerate supplies all three steps in one request, so the robot proceeds directly from one action to the next.</p>
+          <figure class="task-film planning-recording sequence-comparison" id="batching-figure" data-note data-loop data-label="Release and withdraw comparison" aria-labelledby="release-sequence-heading">
+            <div class="task-film-player">
+              <div class="sequence-feeds">
+                <div class="tower-feed sequence-feed" data-sequence-lane="original">
+                  <strong class="sequence-system">Original AGP</strong>
+                  <div class="sequence-camera" id="separate-sequence" data-note data-label="Original AGP release recording">
+                    <output class="sequence-elapsed" data-elapsed-only for="release-track-original" aria-live="off" aria-label="Original AGP elapsed time">0.0 s</output>
+                    <span class="sequence-action" id="release-phase-original">Open gripper</span>
+                    <video data-review-clock controls muted playsinline preload="metadata" width="480" height="304" poster="media/original-release.webp" src="media/banana-release-original-full.mp4" aria-label="Original AGP release and withdraw recording"></video>
+                    <div class="task-film-finish" data-finish hidden><strong>Withdrawal complete</strong><span>39.1 s</span></div>
+                  </div>
+                  <div class="sequence-track" hidden>
+                    <strong class="sequence-track-title"><span><span class="sequence-track-system">Original AGP · </span>Separate requests</span><span>39.1 s</span></strong>
+                    <div class="sequence-rail">
+                      <div class="sequence-band" aria-hidden="true"><div class="sequence-segments"></div></div>
+                      <i class="sequence-playhead" aria-hidden="true"></i>
+                      <input id="release-track-original" type="range" min="0" max="39.05" step="any" value="0" aria-label="Seek both release recordings on the Original AGP timeline" aria-describedby="release-phase-original">
+                    </div>
+                    <div class="sequence-axis" aria-hidden="true"><span>0</span><span>39.1 s</span></div>
+                  </div>
+                </div>
+                <div class="tower-feed sequence-feed" data-sequence-lane="accelerated">
+                  <strong class="sequence-system">AGP-Accelerate</strong>
+                  <div class="sequence-camera" id="grouped-sequence" data-note data-label="AGP-Accelerate release recording">
+                    <output class="sequence-elapsed" data-elapsed-only for="release-track-accelerated" aria-live="off" aria-label="AGP-Accelerate elapsed time">0.0 s</output>
+                    <span class="sequence-action" id="release-phase-accelerated">Open gripper</span>
+                    <video controls muted playsinline preload="metadata" width="480" height="304" poster="media/batch-overhead.webp" src="media/batch-overhead.mp4" aria-label="AGP-Accelerate release and withdraw recording"></video>
+                    <div class="task-film-finish" data-finish hidden><strong>Withdrawal complete</strong><span>5.9 s</span></div>
+                  </div>
+                  <div class="sequence-track" hidden>
+                    <strong class="sequence-track-title"><span><span class="sequence-track-system">AGP-Accelerate · </span>One request</span><span>5.9 s</span></strong>
+                    <div class="sequence-rail">
+                      <div class="sequence-band" aria-hidden="true"><div class="sequence-segments"></div></div>
+                      <i class="sequence-playhead" aria-hidden="true"></i>
+                      <input id="release-track-accelerated" type="range" min="0" max="5.9" step="any" value="0" aria-label="Seek both release recordings on the AGP-Accelerate timeline" aria-describedby="release-phase-accelerated">
+                    </div>
+                    <div class="sequence-axis" aria-hidden="true"><span>0</span><span>5.9 s</span></div>
+                  </div>
+                </div>
+                <div class="task-film-controls" hidden>
+                  <button class="task-film-toggle" type="button" aria-label="Play both recordings" aria-pressed="false">Play</button>
+                </div>
+              </div>
+              <div class="sequence-legend" aria-label="Timeline colors">
+                <span><i data-phase="model"></i>Waiting for model reply</span>
+                <span><i data-phase="work"></i>Robot and tools</span>
+              </div>
+            </div>
+          </figure>
+        </div>
+        </div>
+        <h4 class="methods-topic" id="retry-recovery" data-note>Solution 2: Prevent errors that lead to retries</h4>
+        <p class="methods-lead" id="retry-intro" data-note>We analyze 201 original AGP sessions spanning different manipulation tasks. We identify 695 robot tool errors and group them into the five categories below. A failed request can require another model turn to inspect the scene or revise the action. These errors guide the checks and instructions we add to prevent retries.</p>
+        <div class="failure-study" id="failure-frequency" data-note data-label="Failed command examples">
+<h5 class="failure-chart-title" id="failure-types-title">Robot tool errors by type</h5>
+<div class="failure-key" id="failure-fill-key">
+  <span class="failure-key-motion">Motion <b>64.3%</b></span>
+  <span class="failure-key-observation">Observation <b>31.2%</b></span>
+  <span class="failure-key-other">Other <b>4.5%</b></span>
+</div>
+<div class="failure-chart">
+  <svg class="failure-stack" aria-hidden="true">
+    <defs>
+      <pattern id="failure-stripes" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+        <rect width="7" height="7" fill="var(--plot-ochre)"/>
+        <rect width="2" height="7" fill="#fae2a6"/>
+      </pattern>
+    </defs>
+    <g class="failure-leaders" fill="none"></g>
+    <g class="failure-blocks"></g>
+  </svg>
+  <div class="failure-tabs" role="tablist" aria-orientation="vertical" aria-labelledby="failure-types-title" aria-describedby="failure-fill-key">
+<button type="button" role="tab" id="failure-tab-ik" data-family="motion" aria-description="Motion category" aria-controls="failure-panel-ik" aria-selected="false" tabindex="-1" data-count="345" style="--group-color:var(--plot-sage)"><span>Unreachable pose</span><b>49.6%</b></button>
+<button type="button" role="tab" id="failure-tab-depth" data-family="observation" aria-description="Observation category" aria-controls="failure-panel-depth" aria-selected="true" tabindex="0" data-count="217" style="--group-color:var(--plot-ochre)"><span>Missing depth</span><b>31.2%</b></button>
+<button type="button" role="tab" id="failure-tab-safety" data-family="motion" aria-description="Motion category" aria-controls="failure-panel-safety" aria-selected="false" tabindex="-1" data-count="75" style="--group-color:var(--plot-clay)"><span>Configured safety limit</span><b>10.8%</b></button>
+<div id="failure-label-other" data-family="other" data-count="31" style="--group-color:var(--plot-stone)" aria-hidden="true"><span>Other</span><b>4.5%</b></div>
+<button type="button" role="tab" id="failure-tab-orientation" data-family="motion" aria-description="Motion category" aria-controls="failure-panel-orientation" aria-selected="false" tabindex="-1" data-count="27" style="--group-color:var(--plot-umber)"><span>Invalid quaternion</span><b>3.9%</b></button>
+  </div>
+</div>
+<div class="failure-case" role="tabpanel" id="failure-panel-depth" aria-labelledby="failure-tab-depth" tabindex="0">
+  <div class="failure-columns">
+    <div class="failure-original">
+      <span class="failure-system">Original AGP</span>
+      <h5 id="failure-depth-heading" data-note>A missing reading costs another turn</h5>
+      <p id="depth-example" data-note class="article-prose">In this run, the agent picks a point on the banana from the wrist RGB image alone. When the tool finds no depth there, the agent needs another turn to pick a nearby point.</p>
+      <figure class="depth-evidence" id="failure-depth" data-note aria-label="Two banana measurements on the same full wrist frame" data-label="Two measurements on the same full wrist frame">
+        <div class="depth-original-frames">
+          <div class="depth-original-frame">
+            <strong>Wrist RGB</strong>
+            <svg viewBox="0 0 1280 720" role="img" aria-labelledby="depth-full-rgb-title">
+              <title id="depth-full-rgb-title">Full wrist RGB frame with A and B marking the two selected pixels on the banana.</title>
+              <image href="media/banana-retry-wrist-full.png" width="1280" height="720"/>
+                  <g class="depth-frame-mark" data-point="a"><path d="M642 542 L570 580"/><circle cx="650" cy="538" r="9"/><g transform="translate(570 580)"><circle r="42"/><text>A</text></g></g>
+                  <g class="depth-frame-mark" data-point="b"><path d="M688 526 L760 490"/><circle cx="680" cy="530" r="9"/><g transform="translate(760 490)"><circle r="42"/><text>B</text></g></g>
+            </svg>
+          </div>
+          <div class="depth-original-frame">
+            <strong>Aligned wrist depth</strong>
+            <svg viewBox="0 0 1280 720" role="img" aria-labelledby="depth-full-depth-title">
+              <title id="depth-full-depth-title">Full aligned wrist depth frame. A falls in a black region with no depth. B lies in a nearby region with valid depth.</title>
+              <image href="media/banana-retry-depth-full.png" width="1280" height="720"/>
+                  <g class="depth-frame-mark" data-point="a"><path d="M642 542 L570 580"/><circle cx="650" cy="538" r="9"/><g transform="translate(570 580)"><circle r="42"/><text>A</text></g></g>
+                  <g class="depth-frame-mark" data-point="b"><path d="M688 526 L760 490"/><circle cx="680" cy="530" r="9"/><g transform="translate(760 490)"><circle r="42"/><text>B</text></g></g>
+            </svg>
+          </div>
+        </div>
+        <ol class="depth-query-flow" aria-label="Two measurements in recorded order">
+          <li>
+            <div class="depth-exchange">
+              <div class="depth-selection"><b>Select A</b><small>(650, 538)</small></div>
+              <span class="depth-action">Check depth<i aria-hidden="true"></i></span>
+              <div class="depth-reply"><b>No depth</b><small>0 of 25 pixels valid</small></div>
+            </div>
+          </li>
+          <li>
+            <div class="depth-next-turn"><span>Agent thinks for <strong>5.96 s</strong>, then selects B</span></div>
+            <div class="depth-exchange">
+              <div class="depth-selection"><b>Select B</b><small>(680, 530)</small></div>
+              <span class="depth-action">Check depth<i aria-hidden="true"></i></span>
+              <div class="depth-reply"><b>97.5 mm</b><small>25 of 25 pixels valid</small></div>
+            </div>
+          </li>
+        </ol>
+      </figure>
+    </div>
+    <div class="failure-accelerated">
+      <span class="failure-system">AGP-Accelerate</span>
+      <h5 id="depth-heading" data-note>Check depth before choosing a pixel</h5>
+      <p id="depth-fixes" data-note class="article-prose">AGP-Accelerate gives the agent each camera’s RGB image and its <button type="button" class="term-reference" popovertarget="paired-camera-input" aria-haspopup="dialog" aria-controls="paired-camera-input" aria-expanded="false">aligned depth map<span aria-hidden="true">i</span></button> together before it selects a pixel. The same coordinates refer to the same spot in both images. Black marks a missing depth reading.</p>
+      <figure class="depth-input-pair" aria-label="The same pixel in the accelerated replay’s opening overhead views">
+        <div><span>Overhead RGB</span><div class="depth-pixel-image"><img src="media/banana-03/top.webp" alt="Opening overhead color view. A ring marks the pixel the agent selects on the banana." width="1280" height="720" loading="lazy"></div></div>
+        <div><span>Aligned overhead depth</span><div class="depth-pixel-image"><img src="media/banana-03/depth_of_top.webp" alt="Opening overhead depth map. The ring marks the reading at the same pixel." width="1280" height="720" loading="lazy"></div></div>
+      </figure>
+      <aside id="paired-camera-input" class="reading-preview" popover="auto" role="dialog" aria-labelledby="paired-camera-input-title">
+        <header><strong id="paired-camera-input-title">Opening camera inputs</strong><button type="button" aria-label="Close preview" data-close-preview>×</button></header>
+        <figure id="pyramid-depth-figure" data-note>
+          <div class="preview-shots">
+            <div><span>Overhead RGB</span><img src="media/banana-03/top.webp" alt="Overhead color view of the banana on the table beside the box." width="1280" height="720" loading="lazy"></div>
+            <div><span>Aligned overhead depth</span><img src="media/banana-03/depth_of_top.webp" alt="Depth map from the same overhead observation." width="1280" height="720" loading="lazy"></div>
+            <div><span>Wrist RGB</span><img src="media/banana-03/right_wrist.webp" alt="Wrist color view supplied with the task." width="1280" height="720" loading="lazy"></div>
+            <div><span>Aligned wrist depth</span><img src="media/banana-03/depth_of_right_wrist.webp" alt="Depth map from the same wrist observation." width="1280" height="720" loading="lazy"></div>
+          </div>
+          <figcaption id="pyramid-depth-caption" data-note>The launcher supplies these four images together in the accelerated banana pick-and-place replay. Red is nearer and blue is farther within each depth map.</figcaption>
+        </figure>
+      </aside>
+      <figure class="depth-effect" id="depth-effect" data-note aria-labelledby="depth-results">
+        <h4 id="depth-results" data-note>Missing depth readings across 20 trials</h4>
+        <div><b>RGB alone</b><span class="fraction-track" aria-hidden="true"><i style="width:25%"></i></span><strong>25.0%</strong></div>
+        <div><b>RGB and depth</b><span class="fraction-track" aria-hidden="true"><i style="width:8.403361%"></i></span><strong>8.4%</strong></div>
+        <figcaption id="depth-trial-scope" data-note>Adding depth images reduces the share of sampled pixels with no valid reading from 40 of 160 to 10 of 119, a drop of 16.6 percentage points.</figcaption>
+      </figure>
+    </div>
+  </div>
+</div>
+
+<div class="failure-case" role="tabpanel" id="failure-panel-ik" aria-labelledby="failure-tab-ik" tabindex="0" hidden>
+  <div class="failure-columns">
+    <div class="failure-original">
+      <span class="failure-system">Original AGP</span>
+      <h5 id="failure-ik-heading" data-note>Why a gripper pose can be out of reach</h5><p id="failure-ik-explain" data-note class="article-prose">The agent requests a gripper pose by specifying its position and orientation. The controller uses inverse kinematics (IK) to find the joint angles that produce that pose. Joint limits restrict the orientations the gripper can reach at a given position.</p><figure class="failure-pictures failure-ik-figure" id="failure-ik-figure" data-note>
+              <div class="failure-pair">
+                <div><span>Reachable gripper orientations</span><img id="ik-angle-sweep" src="media/ik-sweep.gif" width="640" height="432" loading="lazy" alt="Side view of the whole arm. The gripper tip stays at the target as the joints change. The green region shows reachable approach angles from horizontal to 81 degrees below horizontal."></div>
+                <div><span>Gripper pointing straight down</span><img src="media/ik-vertical.webp" width="800" height="540" loading="lazy" alt="A red gripper points straight down at the same target. Its 90-degree direction falls outside the reachable range. The gray whole arm shows the 45-degree reference pose."></div>
+              </div>
+              <figcaption id="withdraw-example" data-note class="article-prose">At the marked point, the tested angles in green are reachable. A request to point straight down returns an IK error before the arm moves. The agent must choose another angle or position for its next request.</figcaption>
+            </figure>
+    </div>
+    <div class="failure-accelerated">
+      <span class="failure-system">AGP-Accelerate</span>
+      <h5 id="ik-heading" data-note>Choose a reachable wrist angle before moving</h5><p id="reach-pose-choice" data-note class="article-prose">We add a <button type="button" class="term-reference" popovertarget="reach-lookup-preview" aria-haspopup="dialog" aria-controls="reach-lookup-preview" aria-expanded="false">reach table<span aria-hidden="true">i</span></button> to the session prompt. For each height band, it gives the horizontal distances the gripper can reach at three wrist tilts. The agent can check its target against these ranges before sending a move.</p>
+      <aside id="reach-lookup-preview" class="reading-preview" popover="auto" role="dialog" aria-labelledby="reach-lookup-preview-title">
+        <header><strong id="reach-lookup-preview-title">Reading one row of the reach table</strong><button type="button" aria-label="Close preview" data-close-preview>×</button></header>
+        <p id="reach-table" data-note>We compute the ranges offline with the arm’s IK solver. Each range covers the full height band across the tested directions in front of the arm.</p>
+        <table class="preview-reach"><caption>Target 14 cm high and 50 cm from the base<br><small>Prompt row for heights of 10 to 15 cm</small></caption>
+          <thead><tr><th>Wrist tilt</th><th>Reach from base</th><th>At 50 cm</th></tr></thead><tbody>
+          <tr><th scope="row">Straight down</th><td>12 to 44 cm</td><td>Outside</td></tr>
+          <tr><th scope="row">20° outward</th><td>12 to 54 cm</td><td>Within reach</td></tr>
+          <tr><th scope="row">45° outward</th><td>13 to 65 cm</td><td>Within reach</td></tr>
+        </tbody></table>
+      </aside><figure id="reach-chart" class="reach-chart" data-note data-label="Reachable distance versus wrist tilt">
+          <h4>How far can the gripper reach at a height of 10 to 15 cm?</h4>
+          <div class="reach-key"><span>Reachable area</span><span>Target at 50 cm</span></div>
+          <div class="reach-poses" id="reach-poses">
+            <div><strong>Straight down</strong><img src="media/reach0.webp" data-loop="media/reach0.gif" width="550" height="425" loading="lazy" alt="The vertical gripper reaches 44 cm. The red target cube at 50 cm is outside reach."><span>12 to 44 cm</span></div>
+            <div><strong>20° outward</strong><img src="media/reach20.webp" data-loop="media/reach20.gif" width="550" height="425" loading="lazy" alt="At 20 degrees of tilt, the range extends to 54 cm and the green target cube is within reach."><span>12 to 54 cm</span></div>
+            <div><strong>45° outward</strong><img src="media/reach45.webp" data-loop="media/reach45.gif" width="550" height="425" loading="lazy" alt="At 45 degrees of tilt, the range extends to 65 cm and the green target cube is within reach."><span>13 to 65 cm</span></div>
+          </div>
+          <figcaption class="article-prose">The gripper cannot reach the target when pointing straight down. Tilting it outward by 20° or 45° puts the target within reach.</figcaption>
+        </figure>
+    </div>
+  </div>
+</div>
+<div class="failure-case" role="tabpanel" id="failure-panel-safety" aria-labelledby="failure-tab-safety" tabindex="0" hidden>
+  <div class="failure-columns">
+    <div class="failure-original">
+      <span class="failure-system">Original AGP</span>
+      <h5>Exceeding a motion limit requires another turn</h5>
+      <p id="safety-original" data-note class="article-prose">The server rejects a move that exceeds its configured travel, workspace or joint motion limits. The agent then needs another turn to shorten the move or revise the command before trying again.</p>
+    </div>
+    <div class="failure-accelerated">
+      <span class="failure-system">AGP-Accelerate</span>
+      <h5>Split longer moves within one request</h5>
+      <p id="safety-accelerated" data-note class="article-prose">The executor can split longer moves without contact into up to three parts within one request. Workspace, joint speed and acceleration checks remain active for each part.</p>
+    </div>
+  </div>
+</div>
+<div class="failure-case" role="tabpanel" id="failure-panel-orientation" aria-labelledby="failure-tab-orientation" tabindex="0" hidden>
+  <div class="failure-columns">
+    <div class="failure-original">
+      <span class="failure-system">Original AGP</span>
+      <h5>Invalid orientation values stop the move</h5>
+      <p id="orientation-original" data-note class="article-prose">Original AGP represents the requested gripper orientation with four quaternion components. If they fail the unit quaternion check, the motion request is rejected before execution. The agent must then correct the orientation in another turn.</p>
+    </div>
+    <div class="failure-accelerated">
+      <span class="failure-system">AGP-Accelerate</span>
+      <h5>Compute orientations from angles</h5>
+      <p id="orientation-accelerated" data-note class="article-prose">AGP-Accelerate accepts a rotation angle for a downward grasp, or a direction and tilt for an angled grasp. The interface computes a unit quaternion from these angles. The agent can also keep the gripper’s current orientation across moves.</p>
+    </div>
+  </div>
+</div>
+</div>
+        <h4 class="methods-topic" id="measurement-state-heading" data-note>Solution 3: Track what each move changes in the scene</h4>
+        <p id="measurement-scene-intro" class="methods-lead" data-note>Before moving an object, people anticipate which objects their action will affect and which will stay in place. Original AGP may repeatedly measure points that have not moved. AGP-Accelerate keeps measured positions across moves. The controller uses each action and its outcome to mark potentially disturbed measurements as expired, keeping the rest available for reuse. In the example below, grasping the cube expires its original position measurement while the saved landing position remains available for the transfer.</p>
+        <figure class="measurement-memory" id="point-memory" data-note data-label="Reusing and refreshing measurements during a block placement" aria-labelledby="measurement-memory-title">
+          <h5 id="measurement-memory-title">One placement, two saved positions</h5>
+          <div class="memory-steps">
+            <div class="memory-step">
+              <h5><span class="memory-step-number">1</span>Measure the scene</h5>
+              <div class="memory-frame">
+                <svg viewBox="500 120 700 480" role="img" aria-labelledby="memory-measured-title">
+                  <title id="memory-measured-title">The first cube and its empty landing area before grasping.</title>
+                  <image href="media/measurement-memory-measured.png" width="1280" height="720"/>
+                  <g class="memory-map-point" data-state="saved"><path d="M710 366 L630 321"/><circle cx="710" cy="366" r="6"/></g>
+                  <g class="memory-map-point" data-state="saved"><path d="M748 511 L668 556"/><circle cx="748" cy="511" r="6"/></g>
+                </svg>
+                <span class="memory-map-label" data-state="saved" style="--x:18.5714%;--y:41.875%" aria-hidden="true">A</span>
+                <span class="memory-map-label" data-state="saved" style="--x:24%;--y:90.8333%" aria-hidden="true">B</span>
+              </div>
+              <div class="memory-status"><span data-state="saved"><b>A</b> Saved</span><span data-state="saved"><b>B</b> Saved</span></div>
+              <p>A marks the first cube’s grasp position. B marks an empty landing area.</p>
+            </div>
+            <div class="memory-step">
+              <h5><span class="memory-step-number">2</span>Grasp and lift</h5>
+              <div class="memory-frame">
+                <svg viewBox="500 120 700 480" role="img" aria-labelledby="memory-lifted-title">
+                  <title id="memory-lifted-title">The robot holds the first cube after lifting it from its original position.</title>
+                  <image href="media/measurement-memory-lifted.png" width="1280" height="720"/>
+                  <g class="memory-map-point" data-state="expired"><path d="M710 366 L630 321"/><circle cx="710" cy="366" r="6"/></g>
+                  <g class="memory-map-point" data-state="retained"><path d="M748 511 L668 556"/><circle cx="748" cy="511" r="6"/></g>
+                </svg>
+                <span class="memory-map-label" data-state="expired" style="--x:18.5714%;--y:41.875%" aria-hidden="true">A</span>
+                <span class="memory-map-label" data-state="retained" style="--x:24%;--y:90.8333%" aria-hidden="true">B</span>
+              </div>
+              <div class="memory-status"><span data-state="expired"><b>A</b> Expired</span><span data-state="retained"><b>B</b> Retained</span></div>
+              <p>Grasping the cube expires A. B stays valid, and the agent reuses it to carry the cube to the landing area.</p>
+            </div>
+            <div class="memory-step">
+              <h5><span class="memory-step-number">3</span>After placement</h5>
+              <div class="memory-frame">
+                <svg viewBox="500 120 700 480" role="img" aria-labelledby="memory-placed-title">
+                  <title id="memory-placed-title">The first blue cube rests near the saved landing position and its original location is empty.</title>
+                  <image href="media/measurement-memory-placed.png" width="1280" height="720"/>
+                  <g class="memory-map-point" data-state="expired"><path d="M710 366 L630 321"/><circle cx="710" cy="366" r="6"/></g>
+                  <g class="memory-map-point" data-state="expired"><path d="M748 511 L668 556"/><circle cx="748" cy="511" r="6"/></g>
+                </svg>
+                <span class="memory-map-label" data-state="expired" style="--x:18.5714%;--y:41.875%" aria-hidden="true">A</span>
+                <span class="memory-map-label" data-state="expired" style="--x:24%;--y:90.8333%" aria-hidden="true">B</span>
+              </div>
+              <div class="memory-status"><span data-state="expired"><b>A</b> Expired</span><span data-state="expired"><b>B</b> Expired</span></div>
+              <p>Releasing near B expires that measurement. The agent measures the landing area again before placing the next cube.</p>
+            </div>
+          </div>
+        </figure>
+        <h3 class="methods-question subchapter-heading" id="reasoning-heading" data-toc-id="toc-turn-time" data-note><span class="section-number">2.2</span> How can we reduce the time per model turn?</h3>
+        <p class="methods-lead" id="turn-duration-intro" data-note>Each model turn includes interpreting observations, choosing an action and generating the next request. In Original AGP, the response may include a shell loop or a Python helper program for measurements and robot motions. We target this generation work by defining reusable robot tools before the task begins.</p>
+        <h4 class="methods-topic" id="code-heading" data-note>Solution: Express robot actions with less code</h4>
+        <p class="methods-lead" id="compact-tool-requests" data-note>We implement repeated measurement and motion operations inside two tools. The agent expresses its next action through their arguments, while the tool implementation handles the execution logic.</p>
+        <dl class="predefined-tools" id="predefined-robot-tools" data-note data-label="Predefined measurement and action tools">
+          <div><dt><code>measure</code></dt><dd>The agent supplies image pixels and names for the points. The tool reads depth and returns named 3D positions that later actions can reference.</dd></div>
+          <div><dt><code>run</code></dt><dd>The agent supplies an ordered list of actions, target poses and conditions. The tool executes the sequence, checks the conditions and returns results and camera images.</dd></div>
+        </dl>
+        <figure id="original-code-workflow" class="method-comparison" data-note aria-labelledby="code-heading">
+          <p class="comparison-settings" id="code-usage-scope" data-note>The charts summarize 30 runs per system across three tasks. Counts include all generated command text.</p>
+          <div class="method-pair">
+            <div class="method-lane">
+              <strong class="system-name">Original AGP</strong>
+              <p id="code-per-turn" data-note>The original agent generates shell commands and helper scripts that call the robot client. Their code and robot arguments contribute to the text it must produce.</p>
+              <div class="token-evidence"><b>5,540</b> tokens written per run
+                <div class="code-token-track" aria-hidden="true"><i style="width:100%"></i></div>
+                <small>Shell commands and scripts, including robot arguments.</small>
+              </div>
+            </div>
+            <div class="method-lane">
+              <strong class="system-name">AGP-Accelerate</strong>
+              <p id="named-robot-tools" data-note>The accelerated agent usually supplies arguments directly to the predefined tools. Some requests use JavaScript to call these tools. We count both forms of generated text.</p>
+              <div class="token-evidence"><b>2,703</b> tokens written per run
+                <div class="code-token-track" aria-hidden="true"><i style="width:48.789%"></i></div>
+                <small>850 tokens of JavaScript and 1,853 tokens of JSON arguments sent directly to robot tools.</small>
+              </div>
+            </div>
+          </div>
+          <figcaption id="code-usage-title">Mean command text per run falls from 5,540 to 2,703 tokens, a 51% reduction across the 30 runs from each system.</figcaption>
+
+        </figure>
+      </section>
+
+      <section class="results-chapter article-chapter" aria-labelledby="pyramid-outcome">
+        <h2 class="chapter-heading" id="pyramid-outcome" data-toc-id="toc-pyramid" data-note><span class="section-number">3.</span> Robot speedup results</h2>
+        <p id="robot-results-summary" data-note class="article-prose">We evaluate the speedup from AGP-Accelerate across five physical tasks. Among completed trials, AGP-Accelerate more than halves the average completion time for each task. Assembly shows the largest speedup. Fitting four pairs of parts together takes 7.6 minutes on average, down from 37.2.</p>
+        <figure class="robot-results-chart result-view" id="robot-results-chart" data-note data-label="Mean completion time and model cost for five robot tasks" aria-labelledby="robot-numbers-heading">
+          <div class="task-film-heading"><h4 class="result-view-heading" id="robot-numbers-heading">Five tasks in numbers</h4></div>
+          <p class="trial-settings task-film-intro"><strong>Both systems use GPT-6 Astra with high reasoning effort and default speed.</strong></p>
+          <div class="trial-key" aria-label="Methods in each pair"><span>Original AGP</span><span>AGP-Accelerate</span></div>
+          <div class="trial-grid">
+            <div class="trial-units" aria-hidden="true"><span>Completion time<small>Minutes</small></span><span>Cost<small>USD</small></span></div>
+              <div class="trial-task">
+                <h5 title="Build a six block pyramid">Six block pyramid</h5>
+                <div class="trial-measure" role="img" aria-label="Build a six block pyramid. Completion time. Original AGP 21.6 min. AGP-Accelerate 10.0 min. 2.2× speedup.">
+                  <span class="trial-mobile-unit" aria-hidden="true">Time (min)</span>
+                  <div class="trial-bars" aria-hidden="true">
+                      <span class="trial-column" style="--value:54%"><b>21.6</b></span>
+                      <span class="trial-column" style="--value:25%"><b>10.0</b></span>
+                  </div>
+                  <span class="trial-change" aria-hidden="true">2.2× speedup</span>
+                </div>
+                <div class="trial-measure" role="img" aria-label="Build a six block pyramid. Cost in USD. Original AGP $11.69. AGP-Accelerate $4.19. 64% lower cost.">
+                  <span class="trial-mobile-unit" aria-hidden="true">Cost (USD)</span>
+                  <div class="trial-bars" aria-hidden="true">
+                      <span class="trial-column" style="--value:46.76%"><b>$11.69</b></span>
+                      <span class="trial-column" style="--value:16.76%"><b>$4.19</b></span>
+                  </div>
+                  <span class="trial-change" aria-hidden="true">64% lower cost</span>
+                </div>
+              </div>
+              <div class="trial-task">
+                <h5 title="Build two towers of three blocks">Two towers</h5>
+                <div class="trial-measure" role="img" aria-label="Build two towers of three blocks. Completion time. Original AGP 20.6 min. AGP-Accelerate 6.6 min. 3.1× speedup.">
+                  <span class="trial-mobile-unit" aria-hidden="true">Time (min)</span>
+                  <div class="trial-bars" aria-hidden="true">
+                      <span class="trial-column" style="--value:51.5%"><b>20.6</b></span>
+                      <span class="trial-column" style="--value:16.5%"><b>6.6</b></span>
+                  </div>
+                  <span class="trial-change" aria-hidden="true">3.1× speedup</span>
+                </div>
+                <div class="trial-measure" role="img" aria-label="Build two towers of three blocks. Cost in USD. Original AGP $9.92. AGP-Accelerate $2.82. 72% lower cost.">
+                  <span class="trial-mobile-unit" aria-hidden="true">Cost (USD)</span>
+                  <div class="trial-bars" aria-hidden="true">
+                      <span class="trial-column" style="--value:39.68%"><b>$9.92</b></span>
+                      <span class="trial-column" style="--value:11.28%"><b>$2.82</b></span>
+                  </div>
+                  <span class="trial-change" aria-hidden="true">72% lower cost</span>
+                </div>
+              </div>
+              <div class="trial-task">
+                <h5 title="Assemble four pairs of parts">Assemble four pairs</h5>
+                <div class="trial-measure" role="img" aria-label="Assemble four pairs of parts. Completion time. Original AGP 37.2 min. AGP-Accelerate 7.6 min. 4.9× speedup.">
+                  <span class="trial-mobile-unit" aria-hidden="true">Time (min)</span>
+                  <div class="trial-bars" aria-hidden="true">
+                      <span class="trial-column" style="--value:93%"><b>37.2</b></span>
+                      <span class="trial-column" style="--value:19%"><b>7.6</b></span>
+                  </div>
+                  <span class="trial-change" aria-hidden="true">4.9× speedup</span>
+                </div>
+                <div class="trial-measure" role="img" aria-label="Assemble four pairs of parts. Cost in USD. Original AGP $16.62. AGP-Accelerate $3.82. 77% lower cost.">
+                  <span class="trial-mobile-unit" aria-hidden="true">Cost (USD)</span>
+                  <div class="trial-bars" aria-hidden="true">
+                      <span class="trial-column" style="--value:66.48%"><b>$16.62</b></span>
+                      <span class="trial-column" style="--value:15.28%"><b>$3.82</b></span>
+                  </div>
+                  <span class="trial-change" aria-hidden="true">77% lower cost</span>
+                </div>
+              </div>
+              <div class="trial-task">
+                <h5 title="Flip six dice to the target face">Flip six dice</h5>
+                <div class="trial-measure" role="img" aria-label="Flip six dice to the target face. Completion time. Original AGP 37.9 min. AGP-Accelerate 17.1 min. 2.2× speedup.">
+                  <span class="trial-mobile-unit" aria-hidden="true">Time (min)</span>
+                  <div class="trial-bars" aria-hidden="true">
+                      <span class="trial-column" style="--value:94.75%"><b>37.9</b></span>
+                      <span class="trial-column" style="--value:42.75%"><b>17.1</b></span>
+                  </div>
+                  <span class="trial-change" aria-hidden="true">2.2× speedup</span>
+                </div>
+                <div class="trial-measure" role="img" aria-label="Flip six dice to the target face. Cost in USD. Original AGP $21.07. AGP-Accelerate $7.52. 64% lower cost.">
+                  <span class="trial-mobile-unit" aria-hidden="true">Cost (USD)</span>
+                  <div class="trial-bars" aria-hidden="true">
+                      <span class="trial-column" style="--value:84.28%"><b>$21.07</b></span>
+                      <span class="trial-column" style="--value:30.08%"><b>$7.52</b></span>
+                  </div>
+                  <span class="trial-change" aria-hidden="true">64% lower cost</span>
+                </div>
+              </div>
+              <div class="trial-task">
+                <h5 title="Throw a potato at a target">Throw at a target</h5>
+                <div class="trial-measure" role="img" aria-label="Throw a potato at a target. Completion time. Original AGP 11.1 min. AGP-Accelerate 3.6 min. 3.1× speedup.">
+                  <span class="trial-mobile-unit" aria-hidden="true">Time (min)</span>
+                  <div class="trial-bars" aria-hidden="true">
+                      <span class="trial-column" style="--value:27.75%"><b>11.1</b></span>
+                      <span class="trial-column" style="--value:9%"><b>3.6</b></span>
+                  </div>
+                  <span class="trial-change" aria-hidden="true">3.1× speedup</span>
+                </div>
+                <div class="trial-measure" role="img" aria-label="Throw a potato at a target. Cost in USD. Original AGP $8.24. AGP-Accelerate $1.69. 79% lower cost.">
+                  <span class="trial-mobile-unit" aria-hidden="true">Cost (USD)</span>
+                  <div class="trial-bars" aria-hidden="true">
+                      <span class="trial-column" style="--value:32.96%"><b>$8.24</b></span>
+                      <span class="trial-column" style="--value:6.76%"><b>$1.69</b></span>
+                  </div>
+                  <span class="trial-change" aria-hidden="true">79% lower cost</span>
+                </div>
+              </div>
+          </div>
+        </figure>
+        <figure class="task-film result-view" id="robot-comparison-video" data-note data-label="Five robot tasks played side by side">
+          <div class="task-film-heading"><h4 class="result-view-heading" id="robot-videos-heading">Five tasks on video</h4><span>8× playback</span></div>
+          <div class="task-film-player">
+            <div class="task-film-chapter">
+              <span class="task-film-count">Task 1 of 5</span>
+              <strong class="task-film-name">Build a six block pyramid</strong>
+            </div>
+            <div class="task-film-lanes">
+              <div><strong>Original AGP</strong><span class="task-film-status"></span><output aria-label="Original AGP elapsed task time" aria-live="off">0:00</output></div>
+              <div><strong>AGP-Accelerate</strong><span class="task-film-status"></span><output aria-label="AGP-Accelerate elapsed task time" aria-live="off">0:00</output></div>
+            </div>
+            <div class="task-film-camera">
+              <video controls muted playsinline preload="none" data-review-clock width="1360" height="382" poster="media/five-task-camera-pyramid.webp" aria-label="Overhead recordings. Original AGP on the left, AGP-Accelerate on the right.">
+                <source src="media/five-task-camera-pyramid.mp4" type="video/mp4">
+              </video>
+              <img class="task-film-preview" src="media/five-task-chapter-frames.webp" width="1024" height="1440" alt="" decoding="async" hidden>
+              <div class="task-film-finish" hidden><span>Finished in</span><strong></strong></div>
+              <button type="button" class="task-film-cover" hidden>Play all five tasks</button>
+            </div>
+            <div class="task-film-controls" hidden>
+              <button type="button" class="task-film-toggle">Play</button>
+
+              <span class="task-film-position">0:00 / 15:25</span>
+              <button type="button" class="task-film-expand" aria-label="Enter full screen" title="Full screen">⛶</button>
+            </div>
+            <div class="task-film-timeline" hidden>
+              <div class="task-film-seek">
+                <div class="task-film-segments" aria-hidden="true"></div>
+                <input type="range" min="0" max="924.733333" step="0.033333" value="0" aria-label="Comparison playback position">
+              </div>
+              <div class="task-film-jumps" role="group" aria-label="Jump to a task">
+                <button type="button" data-film="pyramid" data-frame="0" data-original="892.14" data-accelerated="525.464" data-name="Build a six block pyramid" style="--chapter-color:var(--plot-ochre)"><span>Pyramid</span></button>
+                <button type="button" data-film="towers" data-frame="3406" data-original="885.42" data-accelerated="380.649" data-name="Build two towers of three blocks" style="--chapter-color:var(--plot-forest)"><span>Towers</span></button>
+                <button type="button" data-film="assembly" data-frame="6786" data-original="2831.58" data-accelerated="476.698" data-name="Assemble four pairs of parts" style="--chapter-color:var(--plot-sage)"><span>Assembly</span></button>
+                <button type="button" data-film="dice" data-frame="17464" data-original="2008" data-accelerated="1000" data-name="Flip six dice to the target face" style="--chapter-color:var(--plot-clay)"><span>Dice</span></button>
+                <button type="button" data-film="throw" data-frame="25054" data-original="701" data-accelerated="143" data-name="Throw a potato at a target" style="--chapter-color:var(--plot-umber)"><span>Throw</span></button>
+              </div>
+            </div>
+          </div>
+        </figure>
+      </section>
+      <section class="planning-chapter article-chapter" aria-labelledby="planner">
+        <h2 id="planner" data-toc-id="toc-planner" data-note class="chapter-heading"><span class="section-number">4.</span> Extending AGP with tools</h2>
+        <p id="elbow-example" data-note class="article-prose">In Agent as Policy, the agent uses camera images and robot state to choose its next action. Original AGP uses inverse kinematics (IK) to find joint angles for the requested gripper pose. The agent must choose intermediate targets to guide the motion around obstacles. Even when those targets are clear, another part of the arm can hit an obstacle along the way.</p>
+        <figure class="planning-cad" id="collision-demo" data-note data-label="Two approaches to a banana beside a block tower">
+          <div class="approach-pair">
+            <div><strong>Approach through the tower</strong><div class="approach-view" role="img" aria-label="Approach through the tower"><img src="media/planning-overhead-blocked.webp" alt="Overhead view of an arm link intersecting the block tower on its approach to the banana."><span class="orbit-hint">Drag to rotate in 3D</span></div><small></small></div>
+            <div><strong>Approach beside the tower</strong><div class="approach-view" role="img" aria-label="Approach beside the tower"><img src="media/planning-overhead-clear.webp" alt="Overhead view of the arm reaching the same banana with its elbow clear of the tower."><span class="orbit-hint">Drag to rotate in 3D</span></div><small></small></div>
+            <button class="approach-toggle" type="button" aria-label="Play approach" title="Play approach" hidden></button>
+          </div>
+        </figure>
+        <p id="planning-why-clearance" data-note class="article-prose">We give the agent tools to build a 3D scene model and request motions planned with cuRobo <a class="citation" href="#ref-10" aria-label="Reference 3, cuRoboV2-Fast">[3]</a>. The agent identifies objects in the camera image and chooses what to move, where to place it and any waypoints. The tools construct the scene, use cuRobo to plan and check paths for the whole arm, and execute the requested action. Images and execution results return to the agent for its next decision. This extends pose execution with scene geometry and path collision checks, while allowing the agent to request a complete grasp and placement in one call.</p>
+
+        <h3 id="tower-approach" data-note class="subchapter-heading"><span class="section-number">4.1</span> An Agent-as-Policy example with obstacles</h3>
+        <p id="tower-task" data-note class="article-prose">We make the earlier banana pick-and-place task more challenging by adding obstacles along the arm’s approach. Both agents must place the banana on the floor of the box and leave the other objects in place. In the left video, AGP-Accelerate reaches for the banana and knocks over the tower. On the right, the agent has access to the scene modeling and motion planning tools. Its motion requests are checked against the modeled scene using cuRobo. The video shows the collision checks and path previews, followed by successful placement with the tower still standing.</p>
+        <figure class="paired-recording tower-player task-film tower-summary" id="tower-comparison" data-note data-label="Banana pick-and-place beside the block tower with and without cuRobo" data-speed="1">
+          <div class="task-film-heading"><h4>Banana pick-and-place beside the block tower</h4></div>
+          <div class="task-film-player">
+            <div class="tower-feeds">
+              <div class="tower-feed" id="tower-collision-film" data-note data-label="AGP-Accelerate collision recording">
+                <div class="tower-feed-title"><strong>AGP-Accelerate <span>without cuRobo</span></strong></div>
+                <div class="tower-footage">
+                  <video controls muted playsinline preload="metadata" width="1280" height="720" poster="media/tower-ordinary.webp" src="media/tower-ordinary.mp4" aria-label="AGP-Accelerate reaches for the banana and knocks over the block tower."></video>
+                  <div class="tower-status-viewport" aria-live="off"><span class="tower-status-label" hidden></span></div>
+                  <div class="task-film-finish" data-finish hidden><strong>Failed</strong></div>
+                </div>
+              </div>
+              <div class="tower-feed" id="tower-planning-film" data-note data-label="AGP-Accelerate with cuRobo planning replay">
+                <div class="tower-feed-title"><strong>AGP-Accelerate <span>with cuRobo</span></strong></div>
+                <div class="tower-footage">
+                  <video data-review-clock controls muted playsinline preload="metadata" width="1920" height="1080" poster="media/tower-planning.webp" src="media/tower-planning.mp4" aria-label="cuRobo collision checks and saved paths followed by recorded execution with the tower upright."></video>
+                  <div class="tower-status-viewport" aria-live="off"><span class="tower-status-label">Build scene</span></div>
+                  <div class="task-film-finish task-film-success" data-finish hidden><strong>Success</strong></div>
+                </div>
+              </div>
+              <button class="tower-toggle task-film-toggle tower-replay-control" type="button" aria-label="Play both recordings" aria-pressed="false" hidden>Play</button>
+            </div>
+            <div class="tower-transport task-film-controls" hidden>
+              <input class="planning-seek" type="range" min="0" max="55.708333333333336" step="any" value="0" aria-label="Tower comparison playback position">
+              <span class="task-film-position"><span data-elapsed>0:00</span> / <span data-duration>0:55</span></span>
+              <button class="tower-expand task-film-expand" type="button" aria-label="Enter full screen" title="Full screen" hidden>⛶</button>
+            </div>
+          </div>
+        </figure>
+
+        <h3 id="planning-heading" data-toc-id="toc-scene" data-note class="subchapter-heading"><span class="section-number">4.2</span> Using the tools to pack four fruits</h3>
+        <p id="packing-intro" data-note class="article-prose">To examine the tools over a longer sequence than a single fruit transfer, we use a more demanding task. The agent must select four specified fruits from the objects on the table and place them separately on the tray floor. In this run, it reserves the long left side for the banana and spaces on the right for the orange, potato and strawberry. It requests a scene model, then chooses each grasp and placement from the returned observations. The complete run and walkthrough below show how it carries out this arrangement.</p>
+        <div id="packing-film" class="packing-full-run" role="region" aria-labelledby="replay">
+          <h4 id="replay" data-note>Full results</h4>
+          <p id="replay-intro" data-note class="article-prose">The complete run pairs the overhead camera with the reconstructed scene throughout all four placements at 2× speed.</p>
+          <figure class="paired-recording task-film planning-recording" id="fruit-video" data-note data-speed="1" data-loop data-autoplay data-label="Fruit packing video">
+          <div class="task-film-player">
+            <div class="planning-screen">
+              <video id="player" data-review-clock muted playsinline preload="none" width="1920" height="960" poster="media/fruits-in-box-poster.webp" aria-label="Robot fruit packing and synchronized scene model">
+                <source src="media/fruits-in-box.mp4" type="video/mp4">
+              </video>
+              <button type="button" class="task-film-toggle recording-replay-control" aria-label="Pause recording" aria-pressed="false" hidden>Pause</button>
+            </div>
+            <button class="task-film-expand recording-expand" type="button" aria-label="Enter full screen" title="Full screen" hidden>⛶</button>
+            <div class="task-film-controls" hidden>
+              <input class="planning-seek" type="range" min="0" max="70.5" step="any" value="0" aria-label="Fruit packing playback position">
+              <span class="task-film-position"><span data-elapsed>0:00</span> / <span data-duration>1:10</span></span>
+            </div>
+          </div>
+        </figure>
+        </div>
+        <div class="packing-workflow" id="packing-workflow" role="region" aria-labelledby="packing-workflow-title">
+          <header class="packing-workflow-header">
+            <h4 id="packing-workflow-title">Walkthrough</h4>
+            <p id="world-model" data-note class="article-prose">Follow the agent’s scene request, banana placement request and decision to move the next fruit. The intermediate views show what the tools do within those requests.</p>
+          </header>
+          <div class="packing-tabs" role="tablist" aria-label="Four-fruit packing process" hidden>
+            <button type="button" role="tab" id="packing-tab-scene" aria-controls="packing-scene"><span class="packing-step-number" aria-hidden="true">1</span><span>Build the scene</span></button>
+            <button type="button" role="tab" id="packing-tab-plan" aria-controls="packing-plan"><span class="packing-step-number" aria-hidden="true">2</span><span>Plan the grasp</span></button>
+            <button type="button" role="tab" id="packing-tab-lift" aria-controls="packing-lift"><span class="packing-step-number" aria-hidden="true">3</span><span>Check the lift</span></button>
+            <button type="button" role="tab" id="packing-tab-tray" aria-controls="packing-tray"><span class="packing-step-number" aria-hidden="true">4</span><span>Update the tray</span></button>
+          </div>
+<div id="packing-scene" class="packing-panel" role="tabpanel" aria-labelledby="packing-tab-scene" tabindex="0">
+          <h4 class="packing-step-title">Build the scene from the agent’s object selections</h4>
+          <p class="article-prose">The agent marks the tray and four fruits in the overhead image and requests their models. The modeling tool uses these selections, RGB and depth to construct the scene used for motion planning. The video pairs the camera recording with the resulting collision model.</p>
+          <figure class="paired-recording tower-player task-film planning-scene-video" id="planning-build-video" data-note data-label="Building the collision scene from RGB and depth" data-speed="1" data-loop data-autoplay>
+          <div class="task-film-heading"><span>1× playback</span></div>
+          <div class="task-film-player">
+            <div class="tower-feeds">
+              <div class="tower-feed">
+                <div class="tower-feed-title"><strong>Overhead camera</strong></div>
+                <video muted playsinline preload="metadata" width="576" height="324" poster="media/scene-left.webp" src="media/scene-left.mp4" aria-label="Overhead camera recording during scene construction."></video>
+              </div>
+              <div class="tower-feed">
+                <div class="tower-feed-title"><strong>Collision model</strong></div>
+                <video data-review-clock muted playsinline preload="metadata" width="576" height="324" poster="media/scene-right.webp" src="media/scene-right.mp4" aria-label="Time aligned view of the tray, fruit meshes and remaining obstacles."></video>
+              </div>
+              <button class="task-film-toggle tower-replay-control recording-replay-control" type="button" aria-label="Pause both recordings" aria-pressed="false" hidden>Pause</button>
+            </div>
+            <button class="task-film-expand recording-expand" type="button" aria-label="Enter full screen" title="Full screen" hidden>⛶</button>
+          </div>
+          <figcaption id="planning-build-caption" data-note class="article-prose">Dashed outlines mark the first depth estimates. The tray and fruits take shape on the right as their meshes become available.</figcaption>
+        </figure>
+          <div class="scene-guide">
+          <ol class="planning-stills" aria-label="Four steps of scene construction">
+            <li id="planning-mark-objects" data-note>
+              <img src="media/planning-rebuild-mark.webp" width="860" height="485" loading="lazy" alt="Real overhead frame with the exact tray and banana rectangles and three fruit pixels from the agent’s request.">
+              <div><h4>Mark the tray and fruit</h4><p class="article-prose">The agent outlines the tray and banana and marks the other three fruits with a pixel each. It identifies the tray as an open container.</p></div>
+            </li>
+            <li id="planning-segment-objects" data-note>
+              <img src="media/planning-rebuild-mask.webp" width="840" height="354" loading="lazy" alt="A clear real camera view of the banana beside the recorded segmentation mask highlighting its outline.">
+              <div><h4>Segment each object</h4><p class="article-prose">SAM 2.1 traces each marked object. The arm partially covers the banana, so the system uses a clearer saved frame. The yellow mask still misses one tip. <a class="citation" href="#ref-11" aria-label="Reference 4, Segment Anything Model 2">[4]</a></p></div>
+            </li>
+            <li id="planning-fit-objects" data-note>
+              <img src="media/planning-rebuild-fit.webp" width="900" height="530" loading="lazy" alt="Recorded tray and fruit meshes placed in a 3D reconstruction of the tabletop.">
+              <div><h4>Fit the meshes</h4><p class="article-prose">SAM 3D estimates each shape. Depth and camera calibration set its size and position relative to the arm. The tray model has a floor and four walls. <a class="citation" href="#ref-12" aria-label="Reference 5, SAM 3D Objects">[5]</a></p></div>
+            </li>
+            <li id="depth-obstacles" data-note>
+              <img src="media/planning-rebuild-depth.webp" width="900" height="530" loading="lazy" alt="Same 3D view with the remaining obstacles represented by gray depth blocks around the named meshes.">
+              <div><h4>Keep the remaining obstacles</h4><p class="article-prose">After removing the arm and modeled objects, the system fuses the remaining depth readings into a grid. The gray blocks include the bottle.</p></div>
+            </li>
+          </ol>
+          </div>
+        </div>
+
+        <div id="packing-plan" class="packing-panel" role="tabpanel" aria-labelledby="packing-tab-plan" tabindex="0">
+          <h4 class="packing-step-title" id="planning-search-heading" data-note>Choose a grasp, destination and waypoint</h4>
+          <p id="planning-intent" data-note class="article-prose">The agent chooses to move the banana first and place it along the left side of the tray, leaving room for the other fruits. It requests a grasp from above, a landing position on the tray floor and a waypoint 22 cm above the table. Both commands below are sent in one tool call.</p>
+          <figure class="planning-request" aria-labelledby="planning-search-heading">
+          <code id="planning-banana-command" data-note>grasp banana <span>top</span> <span>to .30,.38,.004</span> <span>via 700,350@.22</span><br>place</code>
+          <dl>
+            <div><dt>top</dt><dd>Approach from above.</dd></div>
+            <div><dt>to</dt><dd>Place at the specified tray floor position.</dd></div>
+            <div><dt>via</dt><dd>Pass over image pixel (700, 350) at 22 cm.</dd></div>
+          </dl>
+        </figure>
+        <p id="curobo-definition" data-note class="article-prose">The motion tool turns this request into a grasp and placement sequence. It passes the arm’s measured joint angles, scene geometry and candidate target poses to cuRobo to search for paths that keep each link clear.</p>
+          <p id="plan-parallel" data-note class="article-prose">The tool generates candidate contact points and wrist angles within the agent’s requested grasp approach. For each candidate, cuRobo checks arm clearance at many positions in parallel on the GPU. The tool checks the sequence through placement and retreat before executing it.</p>
+          <ol class="planning-chain" aria-label="What the planner checks for a pick and place">
+          <li id="plan-path" data-note><strong>Reach the grasp</strong><span>Check the approach with the gripper open.</span></li>
+          <li id="plan-carry" data-note><strong>Lift and carry</strong><span>Attach the fruit model to the hand and check clearance through the waypoint.</span></li>
+          <li id="plan-release" data-note><strong>Release and retreat</strong><span>Leave space to open the gripper and withdraw the arm.</span></li>
+        </ol>
+          <p id="collision" data-note class="article-prose">cuRobo plans how the arm travels through open space, for example when it carries fruit toward the tray. For straight approaches and contact moves, the robot interface uses inverse kinematics and checks the sampled joint positions before execution.</p>
+        </div>
+
+        <div id="packing-lift" class="packing-panel" role="tabpanel" aria-labelledby="packing-tab-lift" tabindex="0">
+          <h4 class="packing-step-title" id="planning-inhand-title" data-note>The tool corrects the held pose during execution</h4>
+          <p class="article-prose" id="planning-held" data-note>Within the same grasp and placement call, the tool checks the lifted banana using the wrist silhouette and overhead depth. It applies a <strong>20°</strong> correction to the held model and replans the placement at the agent’s requested destination. The correction is included in the result returned to the agent.</p>
+          <figure class="paired-recording planning-figure task-film planning-recording" id="planning-held-video" data-note data-speed="1" data-loop data-autoplay data-label="Synchronized wrist camera and held banana pose correction">
+            <div class="task-film-player">
+              <div class="planning-screen">
+                <video data-review-clock muted playsinline preload="none" width="1152" height="540" poster="media/planning-held-wrist.webp" aria-label="Recorded wrist camera and synchronized model overlay through the banana grasp, lift and pose correction">
+                  <source src="media/planning-held-wrist.mp4" type="video/mp4">
+                </video>
+                <button type="button" class="task-film-toggle recording-replay-control" aria-label="Pause recording" aria-pressed="false" hidden>Pause</button>
+              </div>
+              <button class="task-film-expand recording-expand" type="button" aria-label="Enter full screen" title="Full screen" hidden>⛶</button>
+            </div>
+            <figcaption id="planning-held-video-caption" data-note class="article-prose">The yellow outline appears when the system accepts the new held pose.</figcaption>
+          </figure>
+          <figure id="planning-held-evidence" class="packing-observation" aria-labelledby="planning-inhand-title">
+            <div id="planning-updates" data-note data-label="Wrist observations and corrected held pose">
+              <div class="packing-wrist-grid">
+            <div id="planning-wrist-before" data-note data-label="Wrist camera before closing">
+              <span class="planning-frame-label">Wrist camera before closing</span>
+              <img src="media/planning-wrist-before.webp" width="646" height="514" loading="lazy" alt="Close crop of the wrist camera before closing. The banana appears nearly vertical against the dark tabletop.">
+            </div>
+            <div id="planning-wrist-after" data-note data-label="Wrist camera after lifting">
+              <span class="planning-frame-label">Wrist camera after lifting</span>
+              <img src="media/planning-wrist-after.webp" width="646" height="514" loading="lazy" alt="Close crop of the wrist camera after lifting. The banana runs diagonally across the frame and other fruit is visible behind it.">
+            </div>
+
+                <div><span class="planning-frame-label">Mesh in the gripper</span><img src="media/planning-held-overlay.webp" width="1000" height="670" loading="lazy" alt="Projected mesh outlines share the same grip center. The blue original pose and the yellow corrected pose differ by 20 degrees, marked by a white arc."></div>
+              </div>
+              <div class="planning-overlay-legend" aria-label="Colors of the held banana models">
+              <span id="planning-held-estimate" class="planning-legend-estimate" data-note>Original grasp estimate</span>
+              <span id="planning-held-corrected" class="planning-legend-corrected" data-note>Corrected held pose</span>
+            </div>
+            </div>
+            <figcaption id="planning-held-caption" data-note>The blue and yellow outlines share a grip center. The white arc marks the angle between the original and corrected estimates.</figcaption>
+          </figure>
+        </div>
+
+        <div id="packing-tray" class="packing-panel" role="tabpanel" aria-labelledby="packing-tab-tray" tabindex="0">
+          <h4 class="packing-step-title" id="planning-tracking-title" data-note>Use the result to choose the next placement</h4>
+          <p class="article-prose" id="planning-tracking" data-note>After reviewing the banana’s placement, the agent chooses the orange next and requests a landing position in the far-right part of the tray. During that call, the tracking tool uses a new overhead image to update the banana’s model by about <strong>10 mm</strong> from its predicted landing spot. The updated scene supports later collision checks. The agent then uses the returned observations to place the potato near the front right and the strawberry between them.</p>
+          <figure class="paired-recording planning-figure task-film planning-recording" id="planning-track-video" data-note data-speed="1" data-loop data-autoplay data-label="Close-up of the placed banana’s pose correction">
+            <div class="task-film-player">
+              <div class="tray-views">
+                <div class="tray-view">
+                  <strong>Overhead camera</strong>
+                  <div class="planning-screen">
+                    <video data-review-clock muted playsinline preload="none" width="960" height="540" poster="media/planning-track-banana.webp" aria-label="Overhead recording of the robot picking up the orange beside the tray">
+                      <source src="media/planning-track-banana.mp4" type="video/mp4">
+                      <track kind="metadata" srclang="en" label="Tray update" src="media/planning-track-update.en.vtt">
+                    </video>
+                  </div>
+                </div>
+                <div class="tray-view">
+                  <strong>Tray model</strong>
+                  <div class="planning-screen">
+                    <video muted playsinline preload="metadata" width="960" height="540" poster="media/planning-track-tray.webp" aria-label="Reconstruction of the same run showing the earlier and updated banana positions">
+                      <source src="media/planning-track-tray.mp4" type="video/mp4">
+                    </video>
+                  </div>
+                </div>
+                <button class="task-film-toggle tower-replay-control recording-replay-control" type="button" aria-label="Pause both recordings" aria-pressed="false" hidden>Pause</button>
+              </div>
+              <div class="tray-cue">The banana is in the tray as the robot reaches for the orange.</div>
+              <button class="task-film-expand recording-expand" type="button" aria-label="Enter full screen" title="Full screen" hidden>⛶</button>
+            </div>
+          </figure>
+          <figure class="packing-observation" id="planning-track-evidence" aria-labelledby="planning-tracking-title">
+            <div class="planning-pair">
+              <div id="planning-track-overhead" data-note data-label="Overhead image used for tracking">
+              <span class="planning-frame-label">Overhead image used for tracking</span>
+              <img src="media/planning-track-overhead.webp" width="736" height="430" loading="lazy" alt="Real overhead crop showing the banana alone inside the tray as the arm approaches the orange.">
+            </div>
+              <div id="planning-track-model" data-note data-label="Updated mesh in the tray"><span class="planning-frame-label">Updated mesh in the tray</span><img src="media/planning-track-model.webp" width="900" height="530" loading="lazy" alt="3D reconstruction comparing the pale old banana position with its corrected solid yellow position."></div>
+            </div>
+            <figcaption id="planning-track-caption" data-note>The pale mesh shows the predicted landing position when the gripper opens. The yellow mesh shows the position fitted by the tracking tool to the new overhead view.</figcaption>
+          </figure>
+        </div>
+
+          <div class="packing-pager" aria-label="Packing step navigation" role="group" hidden>
+            <button type="button" data-packing-previous><span>Previous step</span><strong></strong></button>
+            <button type="button" data-packing-next><span>Next step</span><strong></strong></button>
+          </div>
+        </div>
+        <div class="packing-results" aria-labelledby="timing">
+        <h3 id="timing" data-note class="subchapter-heading"><span class="section-number">4.3</span> Speedup results with cuRobo</h3>
+        <p id="timing-intro" data-note class="article-prose">We compare AGP-Accelerate with and without the cuRobo tools using the same model, with ten runs per method. The table and chart below report the mean results. Adding these tools reduces model cost by 67.6%, completion time by 27.9% and model response time by 71.0%.</p>
+        <div id="packing-run-summary" data-note data-label="Average completion time and model cost across the twenty fruit packing runs">
+          <table class="packing-results-table" aria-labelledby="timing">
+            <thead><tr><th scope="col">Result</th><th scope="col">Without cuRobo<small>10 runs</small></th><th scope="col">With cuRobo<small>10 runs</small></th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Mean completion time</th><td>190.19 s</td><td>137.04 s</td></tr>
+              <tr><th scope="row">Mean model cost</th><td>$0.35</td><td>$0.11</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figure id="fruit-results" class="time-share" aria-labelledby="results-caption">
+          <figcaption id="results-caption" data-note>Where the time goes</figcaption>
+          <p class="chart-unit">Mean seconds per complete run</p>
+          <div class="replay-time-chart">
+            <div class="replay-time-axis" aria-label="Shared elapsed time scale from zero to 250 seconds"><span style="--at:0%">0 s</span><span style="--at:20%">50</span><span style="--at:40%">100</span><span style="--at:60%">150</span><span style="--at:80%">200</span><span style="--at:100%">250 s</span></div>
+            <div class="replay-time-row" id="without-tools" data-note data-label="AGP-Accelerate without cuRobo, mean time per run">
+              <div class="replay-time-heading"><strong>AGP-Accelerate<br><em>w/o</em> cuRobo</strong><b>190.19 s</b></div>
+              <div class="replay-time-plot">
+                <div class="replay-time-bar" style="width:76.076113768%" role="img" aria-label="AGP-Accelerate without cuRobo, mean of 10 complete runs. Total 190.19 seconds. Model response 79.84 seconds, 42.0 percent. Robot motion and tool calls 110.35 seconds, 58.0 percent. Common scale zero to 250 seconds.">
+                  <span class="replay-time-segment" style="width:41.980640727%"><span class="replay-time-value"><b>79.84 s</b><small>42.0%</small></span></span>
+                  <span class="replay-time-segment" style="width:58.019359273%"><span class="replay-time-value"><b>110.35 s</b><small>58.0%</small></span></span>
+                </div>
+              </div>
+            </div>
+            <div class="replay-time-row" id="with-tools" data-note data-label="AGP-Accelerate with cuRobo, mean time per run">
+              <div class="replay-time-heading"><strong>AGP-Accelerate<br><em>w/</em> cuRobo</strong><b>137.04 s</b></div>
+              <div class="replay-time-plot">
+                <div class="replay-time-bar" style="width:54.817175636%" role="img" aria-label="AGP-Accelerate with cuRobo, mean of 10 complete runs. Total 137.04 seconds. Model response 23.18 seconds, 16.9 percent. Robot motion and tool calls 113.86 seconds, 83.1 percent. Common scale zero to 250 seconds.">
+                  <span class="replay-time-segment" style="width:16.914041799%"><span class="replay-time-value"><b>23.18 s</b><small>16.9%</small></span></span>
+                  <span class="replay-time-segment" style="width:83.085958201%"><span class="replay-time-value"><b>113.86 s</b><small>83.1%</small></span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <ul class="replay-time-legend" aria-label="Time categories">
+            <li>Model response</li>
+            <li>Robot motion and tool calls</li>
+          </ul>
+        </figure>
+        </div>
+
+      </section>
+    </div>
+
+    <section class="reading bibliography article-backmatter" aria-labelledby="references">
+      <h2 id="references" data-toc-id="toc-references" data-note class="backmatter-heading">References</h2>
+      <ol id="reference-list">
+        <li id="ref-1" data-note><a href="https://arxiv.org/html/2610.22471v2">Has GPT-6-Astra Achieved Embodied Intelligence?</a>. October 2026.</li>
+        <li id="ref-6" data-note data-label="Reference 2, Agent as Policy for Robotic Manipulation">M. Jia et al. <a href="https://arxiv.org/abs/2609.12541">Agent as Policy for Robotic Manipulation</a>.</li>
+        <li id="ref-10" data-note data-label="Reference 3, cuRoboV2-Fast">B. Sundaralingam, A. Murali and S. Birchfield. <a href="https://research.nvidia.com/labs/lpr/curobov2-fast/">cuRoboV2-Fast</a>. Collision checking and GPU motion planning.</li>
+        <li id="ref-11" data-note data-label="Reference 4, Segment Anything Model 2">Meta AI. <a href="https://github.com/facebookresearch/sam2">Segment Anything Model 2</a>. Image segmentation from points and boxes.</li>
+        <li id="ref-12" data-note data-label="Reference 5, SAM 3D Objects">Meta AI. <a href="https://github.com/facebookresearch/sam-3d-objects">SAM 3D Objects</a>. Object reconstruction from a single image.</li>
+        <li id="ref-13" data-note data-label="Reference 6, cuRoboV2"><a href="https://arxiv.org/abs/2603.05493">cuRoboV2: Dynamics-Aware Motion Generation with Depth-Fused Distance Fields for High-DoF Robots</a>.</li>
+        <li id="ref-amp1" data-note>Chen Chen et al. <a href="https://arxiv.org/html/2611.09892v4#S2.T1">On Agentic Manipulation Policies</a>. Table 1, November 2026.</li>
+        <li id="ref-aa-robotics" data-note>Artificial Analysis. <a href="https://artificialanalysis.ai/articles/aa-robotics">Welcome to the era of embodied AI: Introducing AA-Robotics v0.1</a>. October 2026.</li>
+      </ol>
+    </section>
+
+    <section class="reading article-citation article-backmatter" aria-labelledby="citation">
+      <h2 id="citation" data-toc-id="toc-citation" data-note class="backmatter-heading">Citation</h2>
+      <pre id="agp-bibtex" data-note data-label="Agent-as-Policy BibTeX citation" tabindex="0"><code>@article{jia2026agentaspolicy,
+  title   = {Agent as Policy for Robotic Manipulation},
+  author  = {Jia, Mengzhao and Lin, Yang and Zhang, Xixin and Zhang, Zhihan and Jiang, Meng},
+  journal = {arXiv preprint arXiv:2609.12541},
+  year    = {2026}
+}</code></pre>
+    </section>
+
+    <footer class="reading article-foot">
+      <a href="https://agent-as-policy-2026.github.io/" id="agp-link" data-note>Agent-as-Policy project page</a>
+    </footer>
+  </main>
+</body>
+</html>

@@ -272,6 +272,7 @@ export default function Home() {
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4 sm:px-8">
           <nav aria-label="Primary navigation" className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-600">
             <a className="hover:text-[#344dba]" href="#about">About</a>
+            <a className="hover:text-[#344dba]" href="#blog">Blog</a>
             <a className="hover:text-[#344dba]" href="#work">Publications</a>
             <a className="hover:text-[#344dba]" href="#experience">Experience</a>
             <a className="hover:text-[#344dba]" href="#education">Education</a>
@@ -334,6 +335,46 @@ export default function Home() {
               Please <a href="mailto:jiamengzhao98@gmail.com" className="text-[#344dba] hover:underline">get in touch</a>.
             </p>
           </div>
+        </section>
+
+        <section id="blog" className="pt-8 sm:pt-10" aria-labelledby="blog-heading">
+          <h2 id="blog-heading" className="font-serif text-2xl font-medium tracking-tight text-slate-950">
+            Blog
+          </h2>
+          <article className="mt-5 grid gap-4 border-y border-slate-200 py-6 sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-start sm:gap-6">
+            <a
+              href="/blog/accelerating-robot-use-agents/"
+              className="group relative aspect-video w-full max-w-[17rem] overflow-hidden rounded-xl border border-slate-200 bg-white"
+              aria-label="Read Accelerating Robot-Use Agents"
+            >
+              <Image
+                src="/blog/accelerating-robot-use-agents/media/tower-planning.webp"
+                alt="A robot arm plans a path around a block tower to place a banana in a box"
+                fill
+                sizes="(min-width: 640px) 176px, 272px"
+                className="object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+              />
+            </a>
+            <div>
+              <h3 className="text-lg font-semibold leading-6 tracking-tight text-slate-900">
+                <a href="/blog/accelerating-robot-use-agents/" className="hover:text-[#344dba] hover:underline">
+                  Accelerating Robot-Use Agents
+                </a>
+              </h3>
+              <p className="mt-2 max-w-3xl text-[0.9375rem] leading-6 text-slate-600">
+                Building on Agent as Policy, we introduce AGP-Accelerate to shorten task completion time.
+                Tools extend the agent’s capabilities, including scene modeling and motion planning for whole arm obstacle avoidance.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <a href="/blog/accelerating-robot-use-agents/" className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#344dba]/35 hover:bg-[#f2f5ff] hover:text-[#344dba]">
+                  Read blog
+                </a>
+                <a href="/blog/accelerating-robot-use-agents/media/agp-accelerate-showreel.mp4" className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#344dba]/35 hover:bg-[#f2f5ff] hover:text-[#344dba]">
+                  Video
+                </a>
+              </div>
+            </div>
+          </article>
         </section>
 
         <section id="work" className="pt-8 sm:pt-10">

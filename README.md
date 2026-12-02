@@ -29,6 +29,11 @@ This runs linting, type checking, and `next build`. The static deployable files 
 - Global styles: `src/app/globals.css`
 - CV download: `public/Mengzhao_Jia_CV.pdf`
 - Profile illustration: `public/mengzhao-jia.jpg`
+- Blog article and its static assets: `public/blog/accelerating-robot-use-agents/`
+
+The blog is published at [Accelerating Robot-Use Agents](https://jill0001.github.io/blog/accelerating-robot-use-agents/).
+Its HTML, scripts, styles, images, video clips, interactive scene data, and third-party licenses are served together from that directory.
+The homepage links to the article and its promotional video. The article is a standalone static document copied into the export during `next build`.
 
 ## Deploy to GitHub Pages
 

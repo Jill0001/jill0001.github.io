@@ -1,0 +1,30 @@
+#tower-comparison .tower-status-viewport {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  container-type: inline-size;
+}
+
+#tower-comparison .tower-status-label {
+  position: absolute;
+  bottom: 3%;
+  left: 2.5%;
+  box-sizing: border-box;
+  max-width: 95%;
+  margin: 0;
+  padding: .25em .48em .3em;
+  border-radius: .16em;
+  background: #000;
+  color: #fff;
+  box-shadow: 0 .12em .35em rgb(0 0 0 / 22%);
+  font: 750 clamp(.95rem, 3.9cqw, 2.4rem) / 1.2 system-ui, sans-serif;
+  white-space: pre-line;
+}
+
+#tower-comparison .tower-status-label[hidden] {
+  display: none;
+}
+
+#tower-comparison .tower-footage .task-film-finish {
+  z-index: 2;
+}

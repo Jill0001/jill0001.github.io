@@ -11,6 +11,7 @@ const eslintConfig = defineConfig([
     ".next/**",
     "out/**",
     "build/**",
+    "public/blog/accelerating-robot-use-agents/**",
     "next-env.d.ts",
   ]),
 ]);
