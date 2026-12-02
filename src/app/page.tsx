@@ -369,7 +369,7 @@ export default function Home() {
                 <a href="/blog/accelerating-robot-use-agents/" className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#344dba]/35 hover:bg-[#f2f5ff] hover:text-[#344dba]">
                   Read blog
                 </a>
-                <a href="/blog/accelerating-robot-use-agents/media/agp-accelerate-showreel.mp4?v=d741acb2" className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#344dba]/35 hover:bg-[#f2f5ff] hover:text-[#344dba]">
+                <a href="/blog/accelerating-robot-use-agents/media/agp-accelerate-showreel.mp4?v=67f94b84" className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#344dba]/35 hover:bg-[#f2f5ff] hover:text-[#344dba]">
                   Video
                 </a>
               </div>
