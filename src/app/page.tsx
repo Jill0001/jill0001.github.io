@@ -55,7 +55,15 @@ const projects: Project[] = [
   {
     venue: "Project 2026",
     title: "LabApprentice: Self-Improving Wet-Lab Robotics Harness",
-    authors: [],
+    authors: [
+      "Guoyue Xu",
+      "Mengzhao Jia",
+      "Yu Zhou",
+      "Mengxue Hou",
+      "Meng Jiang",
+      "Brett Savoie",
+      "Tengfei Luo",
+    ],
     image: "/images/publications/labapprentice.jpg",
     imageAlt: "LabApprentice robot preparing a hydrogel at the laboratory bench",
     imageHref: "https://jill0001.github.io/LabApprentice/",
