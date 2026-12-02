@@ -44,8 +44,6 @@
 .task-film-player:fullscreen { display:flex; flex-direction:column; justify-content:center; border:0; border-radius:0; background:var(--paper); padding:1rem; }
 .task-film-player:fullscreen video { max-height:75vh; object-fit:contain; }
 .task-film-player:fullscreen .task-film-camera { background:#1c201d; }
-.task-film > .note-anchor, .result-view > .note-anchor { inset-inline-end:.25rem; top:.2rem; }
-.review-mode .task-film-heading { padding-inline-end:1.6rem; }
 @media (max-width:32rem) {
   .task-film-lanes > div { display:grid; grid-template-columns:1fr auto; gap:0 .18rem; padding:.22rem .32rem; }
   .task-film-lanes strong { grid-column:1/-1; font-size:.78rem; }
@@ -117,7 +115,7 @@
   .task-film-controls .task-film-expand { margin: 0; }
 }
 
-/* Every paired recording uses the same space between the contents and review columns. */
+/* Paired recordings share the article width. */
 .body-copy figure.paired-recording {
   --camera-inset: .8rem;
   --camera-gutter: calc(2 * var(--camera-inset) + 1px);

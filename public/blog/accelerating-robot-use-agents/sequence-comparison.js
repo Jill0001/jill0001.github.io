@@ -35,7 +35,6 @@
     select(destinations[event.key]);
     tabs[current].focus();
   });
-  examples.addEventListener('review-locate', event => reveal(event.target));
   window.addEventListener('hashchange', () => reveal(document.getElementById(location.hash.slice(1))));
   select(0);
   reveal(document.getElementById(location.hash.slice(1)));
@@ -128,7 +127,7 @@
 
   for (const comparison of comparisons) {
     const figure = document.getElementById(comparison.id);
-    const master = figure.querySelector('[data-review-clock]');
+    const master = figure.querySelector('[data-playback-clock]');
     const lanes = Object.entries(comparison.lanes).map(([key, source]) => {
       const feed = figure.querySelector('[data-sequence-lane="' + key + '"]');
       const track = feed.querySelector('.sequence-track');

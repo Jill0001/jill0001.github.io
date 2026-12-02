@@ -12,7 +12,6 @@ tocbot.init({
   disableTocScrollSync: true,
   orderedList: false
 });
-// Retain the stable passage IDs used by review notes on directory links.
 for (const link of contentsNav.querySelectorAll("a")) {
   const heading = document.getElementById(link.hash.slice(1));
   const number = heading.querySelector('.section-number');
@@ -21,7 +20,6 @@ for (const link of contentsNav.querySelectorAll("a")) {
     link.replaceChildren(number.cloneNode(true), document.createTextNode(label));
   }
   link.id = heading.dataset.tocId || "toc-" + heading.id;
-  link.dataset.note = "";
 }
 function sizeContents() { contents.open = wideContents.matches; }
 sizeContents();
@@ -120,7 +118,7 @@ contentsNav.addEventListener("click", event => {
       finish.querySelector('strong').textContent = Math.floor(seconds / 60) + ' min ' + seconds % 60 + ' s';
       rendered = active;
     }
-    const time = film.getReviewTime();
+    const time = getPlaybackTime();
     const elapsed = Math.max(0, (time - active.start) * 8);
     finish.hidden = elapsed < active.seconds[1];
     for (const [i, lane] of lanes.entries()) {
@@ -136,7 +134,9 @@ contentsNav.addEventListener("click", event => {
     toggle.textContent = time >= duration - .001 ? 'Replay' : active.video.paused ? 'Play' : 'Pause';
   }
 
-  film.getReviewTime = () => Math.min(duration, active.start + (active.video.readyState ? active.video.currentTime : pendingTime));
+  function getPlaybackTime() {
+    return Math.min(duration, active.start + (active.video.readyState ? active.video.currentTime : pendingTime));
+  }
 
   function seek(time, showOpening = false) {
     clearTimeout(coverTimer);
@@ -168,7 +168,7 @@ contentsNav.addEventListener("click", event => {
   function playFilm() {
     clearTimeout(coverTimer);
     wantsPlayback = true;
-    if (film.getReviewTime() >= duration - .001) seek(0, true);
+    if (getPlaybackTime() >= duration - .001) seek(0, true);
     const video = active.video;
     video.play().catch(error => {
       if (video !== active.video || error.name === 'AbortError') return;
@@ -229,11 +229,6 @@ contentsNav.addEventListener("click", event => {
   });
   timeline.style.setProperty('--chapter-widths', widths.join(' '));
 
-  film.restoreReviewTime = time => {
-    wantsPlayback = false;
-    active.video.pause();
-    seek(time);
-  };
   cover.addEventListener('click', playFilm);
   toggle.addEventListener('click', () => {
     if (active.video.paused) playFilm();
@@ -431,7 +426,6 @@ function revealReadingPreview(target) {
   trigger.scrollIntoView({block:'center'});
   if (!preview.matches(':popover-open')) trigger.click();
 }
-document.addEventListener('review-locate', event => revealReadingPreview(event.target));
 
 function revealLinkedFailure(hash) {
   const target = document.getElementById(hash.slice(1));

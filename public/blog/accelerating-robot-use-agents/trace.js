@@ -21,7 +21,6 @@ function setupBananaTrace(trace) {
       rows: find('rows', context),
       video: find('video', panel),
       duration: index === 0 ? original.duration : duration,
-      galleries: [],
     };
   });
   const runs = [baseline, accelerated];
@@ -37,7 +36,6 @@ function setupBananaTrace(trace) {
   let wantsPlayback = !reducedMotion.matches;
   let hasStarted = false;
   let elapsedTime = 0;
-  let selectedCamera;
 
   function node(tag, text, className) {
     const element = document.createElement(tag);
@@ -52,12 +50,6 @@ function setupBananaTrace(trace) {
 
   function clock(seconds) {
     return (centiseconds(seconds) / 100).toFixed(2) + ' s';
-  }
-
-  function note(element, id, label) {
-    element.id = id;
-    element.dataset.note = '';
-    element.dataset.label = label;
   }
 
   function toolTag(name, isCommand = false) {
@@ -98,7 +90,7 @@ function setupBananaTrace(trace) {
     return frame;
   }
 
-  function addAttachment(event, box, run = accelerated) {
+  function addAttachment(event, box) {
     const { images } = event;
     const media = node('div', '', 'banana-trace__media');
     const group = node('div', '', 'banana-trace__thumbnails');
@@ -160,7 +152,6 @@ function setupBananaTrace(trace) {
     function show(i) {
       index = i;
       const shot = images[index];
-      selectedCamera = shot.src;
       preview.hidden = false;
       photo.src = shot.src;
       photo.alt = shot.alt;
@@ -186,7 +177,6 @@ function setupBananaTrace(trace) {
     preview.addEventListener('keydown', (keyboardEvent) => {
       if (keyboardEvent.key === 'Escape') hide();
     });
-    run.galleries.push({event, preview, media, show, selected: () => images[Math.max(0, index)].src});
     box.append(media);
   }
 
@@ -239,7 +229,7 @@ function setupBananaTrace(trace) {
     time.dateTime = `PT${at}S`;
     const box = node('div', '', 'banana-trace__entry');
     box.dataset.kind = kind;
-    note(box, id, title);
+    box.id = id;
     box.append(node('strong', title, 'banana-trace__speaker'));
     const stamp = node('div', '', 'banana-trace__stamp');
     stamp.append(time);
@@ -272,7 +262,7 @@ function setupBananaTrace(trace) {
     for (const {label, start, end, shot, point, detail} of actions) {
       const item = node('li');
       const id = Math.round((start - preparation.policyStart) * 1000);
-      note(item, `banana-action-${id}`, label);
+      item.id = `banana-action-${id}`;
       item.dataset.stepTime = start;
       item.append(
         node('span', label, 'banana-step-label'),
@@ -306,7 +296,7 @@ function setupBananaTrace(trace) {
   function turnPhase(box, at, title, id) {
     const part = node('div', '', 'trace-turn-phase');
     part.dataset.turnTime = at;
-    if (id) note(part, id, title);
+    if (id) part.id = id;
     const heading = node('strong', title, 'trace-turn-phase-head');
     const content = node('div', '', 'trace-turn-content');
     part.append(heading, content);
@@ -339,7 +329,6 @@ function setupBananaTrace(trace) {
     const { tool } = event;
     const { box } = entry(event.end, 'Tool reply', 'result', `banana-stage-${event.id}`);
     box.querySelector('.banana-trace__speaker').append(toolTag(tool));
-    box.dataset.label = `Reply from ${tool}()`;
     if (event.points) addPoints(box, event.points);
     addArmState(box, event);
     if (event.result) addResponseFields(box, event.result);
@@ -353,10 +342,7 @@ function setupBananaTrace(trace) {
   const openingImages = events[0].images;
   const openingGrid = node('div', '', 'banana-opening-views');
   initial.append(openingGrid);
-  let openingIndex = 0;
   function selectOpeningImage(index) {
-    openingIndex = index;
-    selectedCamera = openingImages[index].src;
     for (const [i, link] of [...openingGrid.children].entries()) {
       if (i === index) link.setAttribute('aria-current', 'true');
       else link.removeAttribute('aria-current');
@@ -380,12 +366,6 @@ function setupBananaTrace(trace) {
       selectOpeningImage(index);
     });
     openingGrid.append(link);
-  });
-  accelerated.galleries.push({
-    event: {end: viewsReady, images: openingImages},
-    media: openingGrid,
-    selected: () => openingImages[openingIndex].src,
-    show: selectOpeningImage,
   });
   for (const [index, event] of calls.entries()) {
     const start = index ? calls[index - 1].end : preparation.promptLogged;
@@ -476,10 +456,10 @@ function setupBananaTrace(trace) {
       button.addEventListener('click', () => {pause(); seek(call.end);});
       row.insertCell().append(button);
       const pixel = row.insertCell();
-      note(pixel, 'banana-original-request-' + call.id, 'Measure pixel ' + points[i].uv.join(', '));
+      pixel.id = 'banana-original-request-' + call.id;
       pixel.append(points[i].uv.join(', '));
       const result = row.insertCell();
-      note(result, 'banana-original-result-' + call.id, 'Depth result for point ' + (i+1));
+      result.id = 'banana-original-result-' + call.id;
       result.append(call.result.error || String(Math.round(call.result.depth_m * 1000)));
       row.insertCell().textContent = call.result.point_base ? Object.values(call.result.point_base).map(n => (100*n).toFixed(1)).join(', ') : 'Unavailable';
     });
@@ -542,13 +522,13 @@ function setupBananaTrace(trace) {
         } else {
           waitingForCommand = null;
           result = node('div');
-          note(result, 'banana-original-result-' + finished.id, 'Robot result for ' + finished.tool);
+          result.id = 'banana-original-result-' + finished.id;
           reply.append(result);
         }
       }
       addResponseFields(result, span.response);
       if (span.imageSources) {
-        addAttachment({id:'view-' + i, end:span.end, images:span.imageSources.map(src => imageBySrc.get(src))}, reply, baseline);
+        addAttachment({id:'view-' + i, end:span.end, images:span.imageSources.map(src => imageBySrc.get(src))}, reply);
       }
     }
     originalPhases.push(
@@ -601,18 +581,13 @@ function setupBananaTrace(trace) {
       const row = event.target.closest('.banana-trace__row');
       if (!row || (!event.target.closest('.banana-time-jump') && !document.getSelection().isCollapsed)) return;
       if (event.detail && pointerStart && Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 6) return;
-      if (event.target.closest('a, button:not(.banana-time-jump), summary, input, .note-count, .note-anchor')) return;
+      if (event.target.closest('a, button:not(.banana-time-jump), summary, input')) return;
       if (!event.target.closest('.banana-trace__entry, .banana-time-jump')) return;
       pause();
       const step = event.target.closest('[data-step-time]');
       const phase = event.target.closest('[data-turn-time]');
       seek(Number(step?.dataset.stepTime ?? phase?.dataset.turnTime ?? row.dataset.bananaTime), step ? undefined : row);
     });
-  }
-
-  function galleryForAnchor(run, target) {
-    if (!target) return;
-    return run.galleries.find(({media}) => media.closest('[data-note]') === target);
   }
 
   function renderRun(run, label, immediate, selectedRow) {
@@ -713,7 +688,6 @@ function setupBananaTrace(trace) {
   }
 
   function seek(time, selectedRow) {
-    selectedCamera = undefined;
     for (const run of runs) run.manualBrowse = false;
     render(time, true, selectedRow);
     for (const run of runs) {
@@ -744,7 +718,6 @@ function setupBananaTrace(trace) {
     wantsPlayback = true;
     if (frame) return;
     hasStarted = true;
-    selectedCamera = undefined;
     setPlaying(true);
     const master = baseline.video;
     const follower = accelerated.video;
@@ -789,13 +762,6 @@ function setupBananaTrace(trace) {
     }
     startPlayback();
   });
-  trace.addEventListener('click', (event) => {
-    if (!event.target.closest('.note-anchor')) return;
-    pause();
-    const record = event.target.closest('.banana-trace__entry');
-    const gallery = runs.flatMap(run => run.galleries).find(({media}) => record?.contains(media));
-    selectedCamera = gallery?.selected();
-  }, {capture: true});
   for (const run of runs) {
     const browseLog = () => {
       // Let this log stay where the reader puts it while the videos and clocks continue.
@@ -830,37 +796,6 @@ function setupBananaTrace(trace) {
       seek(Math.max(0, Math.min(run.duration, run.input.valueAsNumber + (event.key === 'ArrowLeft' ? -1 : 1))));
     });
   }
-  trace.getReviewState = (anchor) => {
-    const run = anchor?.startsWith('banana-original-') ? baseline : accelerated;
-    const local = galleryForAnchor(run, document.getElementById(anchor));
-    const gallery = local || run.galleries.findLast(({event}) => event.end <= elapsedTime) || run.galleries[0];
-    const camera = gallery.event.images.some(shot => shot.src === selectedCamera) ? selectedCamera : gallery.event.images[0].src;
-    return {time: elapsedTime, camera, clock: 'recording'};
-  };
-  trace.restoreReviewState = (state, anchor) => {
-    if (!Number.isFinite(state?.time)) return;
-    pause();
-    const oldRightClock = !state.clock && !anchor.startsWith('banana-original-');
-    const time = state.time + (oldRightClock ? preparation.policyStart : 0);
-    const target = document.getElementById(anchor);
-    const row = target?.closest('.banana-trace__row');
-    seek(time, row);
-    selectedCamera = state.camera;
-    if (anchor.endsWith('-motion')) return;
-    const run = anchor.startsWith('banana-original-') ? baseline : accelerated;
-    let gallery = galleryForAnchor(run, target);
-    // Older notes may name a camera view that wasn't an attachment of this reply.
-    if (!gallery && (target?.closest('[data-kind="result"]') || anchor.includes('-request-'))) return;
-    if (!gallery) {
-      const matches = run.galleries.filter(({event}) => event.images.some(shot => shot.src === state.camera));
-      gallery = matches.findLast(({event}) => event.end <= time) || matches[0];
-    }
-    if (gallery) {
-      gallery.show(Math.max(0, gallery.event.images.findIndex(shot => shot.src === state.camera)));
-      positionSessionLog(run, run.focusItem, true, reducedMotion);
-    }
-    if (target?.contains(run.focusItem)) return run.log;
-  };
   baseline.video.loop = true;
   play.disabled = false;
   render(0, true);

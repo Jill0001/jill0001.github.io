@@ -450,9 +450,6 @@
 }
 .banana-trace .banana-trace__method { margin: .57rem 0 0; }
 .banana-trace__method p { margin: .38rem 0 .6rem; font-size: .86rem; color: var(--subtle, #545454); }
-.banana-trace [data-note] { position: relative; }
-.banana-trace__entry > .note-anchor, .banana-trace #banana-camera > .note-anchor { inset-inline-end: .15rem; }
-.banana-trace__motion > .note-anchor { top: .33rem; inset-inline-end: .38rem; }
 @media (min-width: 45rem) {
   .trace-versions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .trace-version { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; }
@@ -526,8 +523,6 @@
   #banana-trace .trace-turn-count { display: block; margin-left: 0; }
   #banana-trace .trace-context-version { grid-column: 3; text-align: end; }
 }
-.review-mode .banana-trace__controls { padding-inline-end: 2.65rem; }
-.review-mode .banana-trace > .note-anchor { top: .6rem; inset-inline-end: .45rem; }
 
 .banana-depth-series { padding-inline-start: 1.5rem; }
 .banana-depth-series li { margin-block: .5rem; }
@@ -564,15 +559,6 @@
   box-shadow: 0 1px 4px #41311725;
 }
 .banana-motion-steps li[aria-current='step'] .banana-step-label { font-weight: 700; }
-.review-mode .banana-motion-steps li > .note-anchor {
-  inset-inline-end: .1rem;
-  top: auto;
-  bottom: .05rem;
-  width: 1.15rem;
-  height: 1.15rem;
-}
-
-.banana-motion-steps .note-count { justify-self: start; margin-inline-start: 0; }
 
 .banana-time-jump { border: 0; border-radius: 1rem; padding: 0; background: transparent; cursor: pointer; }
 .banana-trace__entry { cursor: pointer; }
@@ -654,8 +640,6 @@
   overflow-wrap: anywhere;
 }
 .trace-turn-phase .trace-turn-content > p:last-child { margin-bottom: .1rem; }
-.review-mode .trace-turn-phase[data-note] > .note-anchor { inset-inline-end: 0; top: .25rem; }
-.review-mode .trace-turn-phase[data-note] > .trace-turn-phase-head { padding-inline-end: 1.6rem; }
 #banana-trace .trace-incoming .banana-trace__entry { border-color: #83a491; }
 #banana-trace .trace-turn-tokens { padding-inline-start: .4rem; border-inline-start: 1px solid #bab8b0; }
 #banana-trace .trace-turn-elapsed {

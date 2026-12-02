@@ -266,10 +266,6 @@
 .tower-summary .tower-feed { position: relative; }
 .tower-summary .tower-feed-title strong { display: flex; flex-wrap: wrap; gap: .1rem .35rem; }
 .tower-summary .tower-feed-title strong span { font-weight: 500; }
-.review-mode .tower-summary .tower-feed-title { padding-inline-end: 1.9rem; }
-.tower-summary .tower-feed > .note-anchor { top: .25rem; inset-inline-end: .2rem; }
-.tower-summary .tower-feed > .note-count { position: absolute; top: .25rem; right: 1.8rem; margin: 0; }
-.review-mode .tower-summary .tower-feed:has(> .note-count) .tower-feed-title { padding-inline-end: 3.6rem; }
 .tower-summary .tower-replay-control { position: absolute; z-index: 3; transform: translate(-50%, -50%); }
 .tower-summary .tower-footage .task-film-finish { color: #75412d; }
 .tower-summary .tower-footage .task-film-success { color: var(--green-ink); }

@@ -1,6 +1,6 @@
 for (const player of document.querySelectorAll('.tower-player, .planning-recording')) {
   const frame = player.querySelector('.task-film-player');
-  const master = frame.querySelector('video[data-review-clock]');
+  const master = frame.querySelector('video[data-playback-clock]');
   const follower = [...frame.querySelectorAll('video')].find(video => video !== master);
   const feeds = [...frame.querySelectorAll('.tower-feed, .tray-view')];
   const controls = frame.querySelector('.task-film-controls');
@@ -126,10 +126,6 @@ for (const player of document.querySelectorAll('.tower-player, .planning-recordi
   player.pauseRecording = () => {
     wantsPlayback = false;
     player.suspendRecording();
-  };
-  player.restoreReviewTime = time => {
-    player.pauseRecording();
-    seek(time);
   };
   toggle.addEventListener('click', () => {
     if (master.paused) playRecording();
@@ -273,7 +269,6 @@ new IntersectionObserver(([entry], observer) => {
     if (target.closest('.packing-panel')) target.scrollIntoView({block:'start'});
   }
 
-  document.addEventListener('review-locate', event => reveal(event.target));
   window.addEventListener('hashchange', openFragment);
   tablist.hidden = false;
   pager.hidden = false;
