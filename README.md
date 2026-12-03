@@ -52,8 +52,8 @@ This project started from the [AI Website Cloner Template](https://github.com/JC
 
 ## Private visitor analytics
 
-Production pages use GoatCounter to record visits. View reports at [mengzhao-jia.goatcounter.com](https://mengzhao-jia.goatcounter.com/) using the existing GoatCounter login. This site's reports are separate from the Agent as Policy project reports.
+The personal homepage uses GoatCounter to record visits. View its reports at [mengzhao-jia.goatcounter.com](https://mengzhao-jia.goatcounter.com/) using the existing GoatCounter login.
 
 The dashboard is restricted to logged in users. The public visitor counter is disabled. The homepage script is configured in `src/app/layout.tsx` and does not load during development.
 
-The standalone blog loads the same script directly in `public/blog/accelerating-robot-use-agents/index.html`. Its canonical URL groups visits under `/blog/accelerating-robot-use-agents/`, including visits with sharing parameters. Preserve this script and the canonical URL when updating the published copy from the local review source. GoatCounter filters local preview visits. Statistics begin when tracking is deployed.
+The standalone blog has a separate dashboard at [agp-accelerate.goatcounter.com](https://agp-accelerate.goatcounter.com/). Its script in `public/blog/accelerating-robot-use-agents/index.html` sends visits to `https://agp-accelerate.goatcounter.com/count`. Its canonical URL groups visits under `/blog/accelerating-robot-use-agents/`, including visits with sharing parameters. Preserve this script and the canonical URL when updating the published copy from the local review source. GoatCounter filters local preview visits. The independent dashboard records visits from the deployment of this configuration.
