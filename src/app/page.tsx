@@ -5,7 +5,7 @@ type Project = {
   authors: string[];
   equalContributionAuthors?: string[];
   coreContributors?: string[];
-  videoSrc?: string;
+  previewVideo?: string;
   image: string;
   imageAlt: string;
   imageHref: string;
@@ -18,7 +18,8 @@ const projects: Project[] = [
     venue: "Project 2026",
     title: "Accelerating Robot-Use Agents",
     authors: [],
-    image: "/blog/accelerating-robot-use-agents/media/tower-planning.webp",
+    image: "/videos/previews/agp-accelerate.jpg",
+    previewVideo: "/videos/previews/agp-accelerate.mp4",
     imageAlt: "A robot arm plans a path around a block tower to place a banana in a box",
     imageHref: "/blog/accelerating-robot-use-agents/",
     summary:
@@ -39,10 +40,10 @@ const projects: Project[] = [
       "Meng Jiang",
     ],
     coreContributors: ["Mengzhao Jia", "Yang Lin", "Xixin Zhang"],
-    image: "/images/publications/agent-as-policy.jpg",
+    image: "/videos/previews/agent-as-policy.jpg",
     imageAlt: "Agent as Policy robotic manipulation demonstrations",
     imageHref: "https://agent-as-policy-2026.github.io/",
-    videoSrc: "/videos/agent-as-policy.mp4",
+    previewVideo: "/videos/previews/agent-as-policy.mp4",
     summary:
       "Agent as Policy (AGP) lets a general purpose agent control a physical robot through visual reasoning, runtime programming, and feedback from execution. It performs assembly, block construction, dice flipping, targeted throwing, and bimanual towel folding without task or environment specific training.",
     links: [
@@ -64,7 +65,8 @@ const projects: Project[] = [
       "Brett Savoie",
       "Tengfei Luo",
     ],
-    image: "/images/publications/labapprentice.jpg",
+    image: "/videos/previews/labapprentice.jpg",
+    previewVideo: "/videos/previews/labapprentice.mp4",
     imageAlt: "LabApprentice robot preparing a hydrogel at the laboratory bench",
     imageHref: "https://jill0001.github.io/LabApprentice/",
     summary:
@@ -194,6 +196,7 @@ const projects: Project[] = [
     links: [
       { label: "Paper", href: "https://aclanthology.org/2025.naacl-long.566/" },
       { label: "Code", href: "https://github.com/Zivenzhu/Multi-chart-QA" },
+      { label: "Dataset", href: "https://huggingface.co/datasets/Zifeng618/MultiChartQA" },
     ],
   },
   {
@@ -367,20 +370,28 @@ export default function Home() {
                 key={project.title}
                 className="grid gap-4 py-6 sm:grid-cols-[14rem_minmax(0,1fr)] sm:items-start sm:gap-6 md:grid-cols-[16rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]"
               >
-                {project.videoSrc ? (
-                  <video
-                    controls
-                    playsInline
-                    preload="none"
-                    poster={project.image}
-                    width={960}
-                    height={720}
-                    aria-label={`${project.title} promotional video`}
-                    className="aspect-[4/3] w-full max-w-sm rounded-xl border border-slate-200 bg-black"
+                {project.previewVideo ? (
+                  <a
+                    href={project.imageHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="group relative aspect-video w-full max-w-sm overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
+                    aria-label={`Open ${project.title}`}
                   >
-                    <source src={project.videoSrc} type="video/mp4" />
-                    <a href={project.videoSrc}>Watch the Agent as Policy video</a>
-                  </video>
+                    <video
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                      poster={project.image}
+                      width={640}
+                      height={360}
+                      aria-label={project.imageAlt}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                    >
+                      <source src={project.previewVideo} type="video/mp4" />
+                    </video>
+                  </a>
                 ) : (
                   <a
                     href={project.imageHref}
