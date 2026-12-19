@@ -17,7 +17,8 @@ const projects: Project[] = [
   {
     venue: "Project 2026",
     title: "Accelerating Robot-Use Agents",
-    authors: [],
+    authors: ["Mengzhao Jia", "Yang Lin", "Xixin Zhang", "Meng Jiang"],
+    equalContributionAuthors: ["Mengzhao Jia", "Yang Lin", "Xixin Zhang"],
     image: "/videos/previews/agp-accelerate.jpg",
     previewVideo: "/videos/previews/agp-accelerate.mp4",
     imageAlt: "A robot arm plans a path around a block tower to place a banana in a box",
